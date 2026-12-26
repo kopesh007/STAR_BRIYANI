@@ -1,13 +1,108 @@
-import { one } from "./db";
-export function health() {
-  return one<{
-    worker: boolean;
-    incidents: number;
-  }>(`select coalesce(heartbeat>now()-interval '60 seconds',false) worker,
- ((select count(*) from outbox where sent is null and retries>2)
- +(select count(*) from attempts where issue is not null or state='held' and expires<now()-interval '30 seconds')
- +(select count(*) from refunds where status in ('retrying','failed') or status<>'refunded' and created<now()-interval '15 minutes')
- +(select count(*) from events where processed is null and received<now()-interval '2 minutes')
- +(select count(*) from payments p join attempts a on a.id=p.attempt where installation.mode<>'demo' and p.captured>now()-interval '24 hours' and p.captured<now()-interval '5 minutes' and not exists(select 1 from events e where e.provider=a.provider))
- +(select count(*) from (select s.id from slots s join attempts a on a.slot=s.id join lines l on l.attempt=a.id left join bookings b on b.attempt=a.id where a.state in ('held','committed') and b.status is distinct from 'Cancelled' group by s.id having sum(l.qty)>s.portions or count(distinct a.id)>s.orders) conflicts))::int incidents from installation`);
+import { collection, healthy, mode, now, opts } from "./db";
+export async function health() {
+  const count = (name: string, filter: import("mongodb").Document) =>
+    collection(name).countDocuments(filter, opts());
+  let incidents = await count("outbox", { sent: null, retries: { $gt: 2 } });
+  incidents += await count("attempts", {
+    $or: [
+      { issue: { $ne: null } },
+      { state: "held", expires: { $lt: now(-30000) } },
+    ],
+  });
+  incidents += await count("refunds", {
+    $or: [
+      { status: { $in: ["retrying", "failed"] } },
+      { status: { $ne: "refunded" }, created: { $lt: now(-900000) } },
+    ],
+  });
+  incidents += await count("events", {
+    processed: null,
+    received: { $lt: now(-120000) },
+  });
+  if (mode !== "demo") {
+    const missing = await collection("payments")
+      .aggregate(
+        [
+          { $match: { captured: { $gt: now(-86400000), $lt: now(-300000) } } },
+          {
+            $lookup: {
+              from: "attempts",
+              localField: "attempt",
+              foreignField: "id",
+              as: "a",
+            },
+          },
+          {
+            $lookup: {
+              from: "events",
+              localField: "a.provider",
+              foreignField: "provider",
+              as: "events",
+            },
+          },
+          { $match: { events: { $size: 0 } } },
+          { $count: "n" },
+        ],
+        opts(),
+      )
+      .next();
+    incidents += missing?.n || 0;
+  }
+  const conflicts = await collection("attempts")
+    .aggregate(
+      [
+        {
+          $match: {
+            state: { $in: ["held", "committed"] },
+            end: { $gt: now() },
+          },
+        },
+        {
+          $lookup: {
+            from: "bookings",
+            localField: "id",
+            foreignField: "attempt",
+            as: "b",
+          },
+        },
+        { $match: { "b.status": { $ne: "Cancelled" } } },
+        {
+          $group: {
+            _id: "$slot",
+            day: { $first: "$day" },
+            n: { $sum: 1 },
+            qty: { $sum: { $sum: "$lines.qty" } },
+          },
+        },
+        {
+          $lookup: {
+            from: "service",
+            localField: "day",
+            foreignField: "day",
+            as: "s",
+          },
+        },
+        { $unwind: "$s" },
+        { $unwind: "$s.slots" },
+        {
+          $match: {
+            $expr: {
+              $and: [
+                { $eq: ["$_id", "$s.slots.id"] },
+                {
+                  $or: [
+                    { $gt: ["$n", "$s.slots.orders"] },
+                    { $gt: ["$qty", "$s.slots.portions"] },
+                  ],
+                },
+              ],
+            },
+          },
+        },
+        { $count: "n" },
+      ],
+      opts(),
+    )
+    .next();
+  return { incidents: incidents + (conflicts?.n || 0), worker: healthy() };
 }

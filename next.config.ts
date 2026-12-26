@@ -5,7 +5,7 @@ const config: NextConfig = {
   allowedDevOrigins: previewHost ? [previewHost] : [],
   devIndicators: false,
   poweredByHeader: false,
-  serverExternalPackages: ["pg", "stripe", "sharp"],
+  serverExternalPackages: ["mongodb", "stripe", "sharp"],
   experimental: { cpus: 3 },
   async headers() {
     return [

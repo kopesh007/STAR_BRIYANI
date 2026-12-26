@@ -14,27 +14,33 @@ export async function isolatedGuest(page: Page) {
     const token = randomBytes(32).toString("hex");
     const user = await db.tx(async () => {
       const id = randomUUID();
-      const p = await db.one(
-        "insert into profiles(id,email,name) values($1,$2,'Browser test') returning *",
-        [id, "browser-" + id.slice(0, 8) + "@example.test"],
-      );
-      await db.q(
-        "insert into sessions(token,person,mfa,expires) values($1,$2,false,now()+interval '10 minutes')",
-        [db.digest(token), id],
-      );
+      const p = {
+        id,
+        email: "browser-" + id.slice(0, 8) + "@example.test",
+        name: "Browser test",
+        cart: {},
+        role: "customer",
+      };
+      await db.insert("profiles", p);
+      await db.insert("sessions", {
+        token: db.digest(token),
+        person: id,
+        mfa: false,
+        expires: db.now(600000),
+        purge: new Date(Date.now() + 600000),
+      });
       return p;
     });
-    await page
-      .context()
-      .addCookies([
-        {
-          url: "http://127.0.0.1:3100",
-          name: "star_session",
-          value: token,
-          httpOnly: true,
-          sameSite: "Lax",
-        },
-      ]);
+    await db.client().close();
+    await page.context().addCookies([
+      {
+        url: "http://127.0.0.1:3100",
+        name: "star_session",
+        value: token,
+        httpOnly: true,
+        sameSite: "Lax",
+      },
+    ]);
     await route.fulfill({ status: 200, json: { user } });
   });
 }

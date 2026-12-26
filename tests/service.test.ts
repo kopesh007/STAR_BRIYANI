@@ -1,20 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createRequire } from "node:module";
-import { Pool } from "pg";
+import { setup } from "./mongo";
 import { review, type Person, type Menu } from "../lib/types";
-test("PostgreSQL booking and stock contract", async (t) => {
-  createRequire(process.cwd() + "/package.json")("./scripts/local.cjs")();
-  const schema = "test_" + Date.now();
-  const setup = new Pool({ connectionString: process.env.DATABASE_URL });
-  await setup.query("create schema " + schema);
-  process.env.DATABASE_URL += "?options=-csearch_path%3D" + schema;
-  const db = await import("../lib/db");
-  t.after(async () => {
-    await db.pool.end();
-    await setup.query("drop schema " + schema + " cascade");
-    await setup.end();
-  });
+test("MongoDB booking and stock contract", async (t) => {
+  const db = await setup(t, "demo");
   const { migrate } = await import("../scripts/migrate");
   const { readMenu, track } = await import("../lib/menu");
   const { hold, attempt, capture, change, tickets } =
@@ -22,12 +11,15 @@ test("PostgreSQL booking and stock contract", async (t) => {
   const { move, manage, workspace } = await import("../lib/staff");
   const { simulate, tick } = await import("../lib/gateway");
   await migrate();
-  const [owner] = await db.q<Person>(
-    "select * from profiles where role='owner'",
-  );
-  const customers = await db.q<Person>(
-    "insert into profiles(id,email) select gen_random_uuid(),i||'@test.invalid' from generate_series(1,16) i returning *",
-  );
+  const owner = (await db.one<Person>("profiles", { role: "owner" }))!;
+  const customers = Array.from({ length: 16 }, (_, i) => ({
+    id: crypto.randomUUID(),
+    email: i + "@test.invalid",
+    name: "",
+    role: "customer",
+    cart: {},
+  }));
+  await db.many("profiles", customers);
   const date = (await readMenu()).days[1],
     menu = () => readMenu(date, true);
   const build = (m: Menu, qty = 1, dish = 1, slot = m.slots[4]) => {
@@ -52,7 +44,11 @@ test("PostgreSQL booking and stock contract", async (t) => {
       kind,
     });
   const pay = async (key: string) => {
-    await db.q("update attempts set provider='demo_'||id where id=$1", [key]);
+    await db.put(
+      "attempts",
+      { id: key },
+      { $set: { provider: "demo_" + key } },
+    );
     await simulate(key, "pay");
   };
   await t.test("empty reports", async () => {
@@ -65,13 +61,20 @@ test("PostgreSQL booking and stock contract", async (t) => {
   await t.test(
     "20 minus 6, 1, 8 and 2 leaves 3, payment preserves sellable count",
     async () => {
-      await db.q("update offerings set opening=20 where dish=1 and day=$1", [
-        date,
-      ]);
-      await db.q(
-        "insert into movements(day,dish,kind,qty,reason) values($1,1,'walk',-6,'Counter')",
-        [date],
+      await db.put(
+        "service",
+        { day: date },
+        { $set: { "offerings.0.opening": 20 } },
       );
+      await db.insert("movements", {
+        id: crypto.randomUUID(),
+        day: date,
+        dish: 1,
+        kind: "walk",
+        qty: -6,
+        reason: "Counter",
+        created: db.now(),
+      });
       await sale(1);
       const key = await hold(customers[0], build(await menu(), 8));
       await pay(key);
@@ -109,12 +112,11 @@ test("PostgreSQL booking and stock contract", async (t) => {
   await t.test(
     "expiry once, late capture refund and duplicate events",
     async () => {
-      const a = await db.one<{ id: string }>(
-        "select id from attempts where state='held'",
-      );
-      await db.q(
-        "update attempts set provider='demo_'||id, expires=now()-interval '1 second' where id=$1",
-        [a.id],
+      const a = (await db.one("attempts", { state: "held" }))!;
+      await db.put(
+        "attempts",
+        { id: a.id },
+        { $set: { provider: "demo_" + a.id, expires: db.now(-1000) } },
       );
       await tick();
       await tick();
@@ -133,13 +135,13 @@ test("PostgreSQL booking and stock contract", async (t) => {
       await capture(p);
       await capture(p);
       await tick();
-      assert.equal((await tickets("a.id=$1", [a.id]))[0].refund, "refunded");
+      assert.equal((await tickets({ id: a.id }))[0].refund, "refunded");
       assert.equal((await menu()).foods[0].left, 1);
     },
   );
   await t.test("last window, future batch and role boundaries", async () => {
     const m = await menu();
-    await db.q("update slots set orders=1 where id=$1", [m.slots[9].id]);
+    await db.put("service", { day: date }, { $set: { "slots.9.orders": 1 } });
     const r = await Promise.allSettled(
       customers.slice(5, 7).map((p) => hold(p, build(m, 1, 2, m.slots[9]))),
     );
@@ -165,7 +167,7 @@ test("PostgreSQL booking and stock contract", async (t) => {
   await t.test(
     "collection checks, duplicate handoff and refunds do not restore portions",
     async () => {
-      const [b] = await tickets("a.person=$1", [customers[0].id]);
+      const [b] = await tickets({ person: customers[0].id });
       for (const action of ["Preparing", "Ready for pickup"])
         await change(owner, { id: b.id, action });
       await assert.rejects(
@@ -190,10 +192,13 @@ test("PostgreSQL booking and stock contract", async (t) => {
     "reconcile money, purchases, saves, ratings and movements",
     async () => {
       const { reports } = await import("../lib/reports");
-      await db.q("insert into favorites values($1,1,now())", [customers[0].id]);
-      await db.q(
-        "insert into ratings select attempt,1,5 from bookings where status='Collected'",
-      );
+      await db.insert("favorites", {
+        person: customers[0].id,
+        dish: 1,
+        created: db.now(),
+      });
+      for (const b of await db.find("bookings", { status: "Collected" }))
+        await db.insert("ratings", { attempt: b.attempt, dish: 1, stars: 5 });
       const result = await reports({
         start: (await readMenu()).today,
         end: date,
@@ -213,9 +218,11 @@ test("PostgreSQL booking and stock contract", async (t) => {
     "walk-in racing online checkout, external sale replay and hold expiry",
     async () => {
       const today = (await readMenu()).today;
-      await db.q("update offerings set opening=1 where day=$1 and dish=1", [
-        today,
-      ]);
+      await db.put(
+        "service",
+        { day: today },
+        { $set: { "offerings.0.opening": 1 } },
+      );
       const m = await readMenu();
       const counter = {
         day: today,
@@ -242,9 +249,10 @@ test("PostgreSQL booking and stock contract", async (t) => {
       const f = await readMenu();
       const expire = await hold(customers[9], build(f, 2, 4, f.slots.at(-1)!));
       const before = (await readMenu()).foods[3].left;
-      await db.q(
-        "update attempts set expires=now()-interval '5 seconds' where id=$1",
-        [expire],
+      await db.put(
+        "attempts",
+        { id: expire },
+        { $set: { expires: db.now(-5000) } },
       );
       await tick();
       await tick();
@@ -322,7 +330,7 @@ test("PostgreSQL booking and stock contract", async (t) => {
     async () => {
       const { permit, limit } = db;
       assert.throws(() => permit(null), /Sign in/);
-      assert.deepEqual(await tickets("a.person=$1", [customers[15].id]), []);
+      assert.deepEqual(await tickets({ person: customers[15].id }), []);
       await limit("code-check", 1);
       await assert.rejects(limit("code-check", 1));
       const m = await menu(),
@@ -331,7 +339,11 @@ test("PostgreSQL booking and stock contract", async (t) => {
       b.revision = review(m, [{ ...b.lines[0], qty: 4 }], b.slot, b.pickup);
       const key = await hold(customers[12], b);
       assert.equal((await attempt(key)).total, 4 * m.foods[2].price);
-      await db.q("update attempts set provider='demo_'||id where id=$1", [key]);
+      await db.put(
+        "attempts",
+        { id: key },
+        { $set: { provider: "demo_" + key } },
+      );
       await simulate(key, "fail");
       assert.equal((await menu()).foods[2].left, m.foods[2].left);
     },

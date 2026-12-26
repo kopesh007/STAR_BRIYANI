@@ -1,35 +1,38 @@
-import { Client } from "pg";
-import { reportError } from "../../../lib/db";
+import { collection, reportError } from "../../../lib/db";
 export const dynamic = "force-dynamic";
-type Hub = { client?: Client; streams: Set<() => void> };
-const scope = globalThis as typeof globalThis & { starChanges?: Hub };
-const hub: Hub = (scope.starChanges ??= { streams: new Set() });
+type Hub = { listening: boolean; streams: Set<() => void> };
+const scope = globalThis as typeof globalThis & { starMongoChanges?: Hub };
+const hub: Hub = (scope.starMongoChanges ??= {
+  listening: false,
+  streams: new Set(),
+});
 function listen() {
-  if (hub.client) return;
-  const client = new Client({
-    connectionString: process.env.DATABASE_URL,
-    connectionTimeoutMillis: 4000,
-  });
-  hub.client = client;
+  if (hub.listening || !hub.streams.size) return;
+  hub.listening = true;
+  const stream = collection("installation").watch(
+    [
+      {
+        $match: {
+          "updateDescription.updatedFields.menuVersion": { $exists: true },
+        },
+      },
+    ],
+    { maxAwaitTimeMS: 10000 },
+  );
   const reset = () => {
-    if (hub.client === client) hub.client = undefined;
+    hub.listening = false;
+    void stream.close();
   };
-  client.on("notification", () => {
+  stream.on("change", () => {
     for (const cb of hub.streams) cb();
   });
-  client.on("error", (e) => {
+  stream.on("error", (e) => {
     reportError(e, "listen");
     reset();
   });
-  client.on("end", reset);
-  client
-    .connect()
-    .then(() => client.query("listen star_menu"))
-    .catch((e) => {
-      reportError(e, "listen");
-      reset();
-      void client.end();
-    });
+  stream.on("close", () => {
+    hub.listening = false;
+  });
 }
 export async function GET(request: Request) {
   const encoder = new TextEncoder();

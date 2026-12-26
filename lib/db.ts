@@ -1,22 +1,82 @@
-import { Pool, types, type PoolClient } from "pg";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash } from "node:crypto";
+import {
+  MongoClient,
+  type ClientSession,
+  type Document,
+  type Filter,
+  type Sort,
+  type UpdateFilter,
+} from "mongodb";
 import type { Settings, Person } from "./types";
-types.setTypeParser(1082, (x) => x);
-types.setTypeParser(1184, (x) => new Date(x).toISOString());
-const globalDb = globalThis as typeof globalThis & { starPool?: Pool };
-export const pool = (globalDb.starPool ??= new Pool({
-  connectionString: process.env.DATABASE_URL,
-  max: 8,
-  connectionTimeoutMillis: 4000,
-  allowExitOnIdle: true,
-}));
-const context = new AsyncLocalStorage<PoolClient>();
 export const mode = process.env.STAR_MODE || "disabled";
 export const demo =
   mode === "demo" &&
   process.env.NODE_ENV !== "production" &&
   process.env.STAR_LOCAL === "loopback";
+const context = new AsyncLocalStorage<{
+  session: ClientSession;
+  heartbeat?: string;
+  revision: number;
+}>();
+const cache = globalThis as typeof globalThis & { starMongo?: MongoClient };
+export function client() {
+  const uri = process.env.MONGODB_URI;
+  check(
+    uri &&
+      (demo || ["staging", "live"].includes(mode)) &&
+      process.env.MONGODB_DB === "star_biryani_" + mode,
+    "Ordering is not configured",
+    503,
+  );
+  return (cache.starMongo ??= new MongoClient(uri, {
+    appName: "StarBiryani",
+    maxPoolSize: 15,
+    serverSelectionTimeoutMS: 7000,
+    waitQueueTimeoutMS: 5000,
+    connectTimeoutMS: 5000,
+    promoteBuffers: true,
+    ignoreUndefined: true,
+  }));
+}
+export function collection(name: string) {
+  return client().db(process.env.MONGODB_DB).collection(name);
+}
+export const opts = () => ({ session: context.getStore()?.session });
+export const now = (ms = 0) => new Date(Date.now() + ms).toISOString();
+type Where = Filter<Document>;
+export const find = async <T extends Document = Document>(
+  name: string,
+  filter: Where = {},
+  sort: Sort = {},
+  limit = 0,
+) =>
+  collection(name)
+    .find(filter, { ...opts(), sort, limit })
+    .project<T>({ _id: 0 })
+    .toArray();
+export const one = async <T extends Document = Document>(
+  name: string,
+  filter: Where = {},
+  sort: Sort = {},
+) =>
+  collection(name).findOne<T>(filter, {
+    ...opts(),
+    projection: { _id: 0 },
+    sort,
+  });
+export const insert = (name: string, data: Document) =>
+  collection(name).insertOne(data, opts());
+export const put = (
+  name: string,
+  filter: Where,
+  change: UpdateFilter<Document>,
+  upsert = false,
+) => collection(name).updateOne(filter, change, { ...opts(), upsert });
+export const remove = (name: string, filter: Where) =>
+  collection(name).deleteMany(filter, opts());
+export const many = (name: string, rows: Document[]) =>
+  rows.length ? collection(name).insertMany(rows, opts()) : undefined;
 export const digest = (s: string) =>
   createHash("sha256").update(s).digest("hex");
 export class Problem extends Error {
@@ -31,71 +91,76 @@ export class Problem extends Error {
 export function check(test: unknown, msg: string, status = 409): asserts test {
   if (!test) throw new Problem(msg, status);
 }
-export async function q<T = Record<string, unknown>>(
-  sql: string,
-  params: unknown[] = [],
-): Promise<T[]> {
-  return (await (context.getStore() || pool).query(sql, params)).rows as T[];
+export function healthy(heartbeat = context.getStore()?.heartbeat) {
+  return !!heartbeat && heartbeat > now(-60000);
 }
-export async function one<T = Record<string, unknown>>(
-  sql: string,
-  params: unknown[] = [],
-) {
-  return (await q<T>(sql, params))[0];
-}
-export async function tx<T>(fn: () => Promise<T>, write = true) {
-  check(
-    process.env.DATABASE_URL && (demo || ["staging", "live"].includes(mode)),
-    "Ordering is not configured",
-    503,
-  );
-  const c = await pool.connect();
+// Writers touch the same document before reading inventory. A concurrent writer
+// gets a write conflict and the driver re-runs the whole operation on a new snapshot.
+export async function tx<T>(fn: () => Promise<T>, write = true): Promise<T> {
   try {
-    await c.query(
-      write ? "begin" : "begin isolation level repeatable read read only",
+    return await client().withSession((session) =>
+      session.withTransaction(
+        async () => {
+          const installation = collection("installation");
+          const row = write
+            ? await installation.findOneAndUpdate(
+                { mode },
+                { $inc: { revision: 1 } },
+                { session, returnDocument: "after" },
+              )
+            : await installation.findOne({ mode }, { session });
+          check(row, "Database environment mismatch", 503);
+          return context.run(
+            { session, heartbeat: row.heartbeat, revision: row.revision },
+            fn,
+          );
+        },
+        {
+          readConcern: { level: "snapshot" },
+          writeConcern: { w: "majority" },
+          readPreference: "primary",
+          timeoutMS: 35000,
+        },
+      ),
     );
-    if (write) await c.query("select pg_advisory_xact_lock(680410)");
-    check(
-      (await c.query("select mode from installation")).rows[0]?.mode === mode,
-      "Database environment mismatch",
-      503,
-    );
-    const result = await context.run(c, fn);
-    await c.query("commit");
-    return result;
   } catch (err) {
-    await c.query("rollback");
-    if (err instanceof Problem && err.shortage)
-      await c.query(
-        "insert into rejected(day,dish,qty) values($1,$2,$3)",
-        err.shortage,
-      );
+    if (err instanceof Problem && err.shortage) {
+      const [day, dish, qty] = err.shortage;
+      await insert("rejected", { day, dish, qty, at: now() });
+    }
     throw err;
-  } finally {
-    c.release();
   }
 }
-export const store = () =>
-  one<{ settings: Settings; paused: boolean }>("select * from stores");
-export async function audit(p: Person, action: string, data: unknown) {
-  await q("insert into audit(actor,action,detail) values($1,$2,$3)", [
-    p.id,
-    action,
-    JSON.stringify(data),
-  ]);
+export const revision = () => context.getStore()?.revision || 0;
+export async function store() {
+  const row = await one<{ settings: Settings; paused: boolean }>("stores", {
+    id: 1,
+  });
+  check(row, "Store configuration missing", 503);
+  return row;
+}
+export async function invalidate() {
+  await put("installation", { mode }, { $inc: { menuVersion: 1 } });
+}
+export async function audit(p: Person, action: string, detail: unknown) {
+  await insert("audit", { actor: p.id, action, detail, created: now() });
 }
 export async function limit(key: string, max: number) {
+  const hash = digest(key);
   await tx(async () => {
-    const r = await one(
-      "select count(*)::int n from limits where key=$1 and at>now()-interval '1 minute'",
-      [digest(key)],
-    );
     check(
-      Number(r.n) < max,
+      (await collection("limits").countDocuments(
+        { key: hash, at: { $gt: now(-60000) } },
+        opts(),
+      )) < max,
       "Too many tries. Wait a minute and try again.",
       429,
     );
-    await q("insert into limits(key) values($1)", [digest(key)]);
+    await insert("limits", {
+      key: hash,
+      at: now(),
+      purge: new Date(Date.now() + 600000),
+    });
   });
 }
 export function permit(

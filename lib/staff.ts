@@ -2,7 +2,16 @@ import { plan } from "./planning";
 import { health } from "./health";
 import { z } from "zod";
 import {
-  q,
+  invalidate,
+  put,
+  find,
+  insert,
+  revision,
+  many,
+  now,
+  remove,
+  collection,
+  opts,
   one,
   tx,
   check,
@@ -13,7 +22,7 @@ import {
   store,
   Problem,
 } from "./db";
-import { readMenu, instant, makeSlots, dayAt, track } from "./menu";
+import { readMenu, instant, windows, dayAt, track } from "./menu";
 import { day, id, item, tickets, reason } from "./orders";
 import type { Person, Staff } from "./types";
 const count = z.int().min(0).max(100000),
@@ -91,9 +100,7 @@ export async function move(p: Person, data: unknown) {
   );
   if (b.kind === "correction") reason.parse(b.reason);
   return tx(async () => {
-    const prev = await one("select * from movements where external=$1", [
-      b.external,
-    ]);
+    const prev = await one("movements", { external: b.external });
     if (prev) {
       check(
         prev.day === b.day &&
@@ -131,46 +138,106 @@ export async function move(p: Person, data: unknown) {
       at < instant(b.day, m.settings.close, m.settings) || b.kind !== "batch",
       "Batch must be ready before closing.",
     );
-    await q(
-      "insert into movements(day,dish,kind,qty,reason,ready,external,actor) values($1,$2,$3,$4,$5,$6,$7,$8)",
-      [b.day, b.dish, b.kind, qty, b.reason, new Date(at), b.external, p.id],
-    );
+    await insert("movements", {
+      ...b,
+      id: crypto.randomUUID(),
+      qty,
+      ready: new Date(at).toISOString(),
+      created: now(),
+      actor: p.id,
+    });
     await audit(p, "movement", b);
     await track(b.day);
   });
 }
+async function refreshDays(today: string) {
+  const services = await find("service", {
+    day: { $gte: today },
+    published: true,
+  });
+  const dishes = await find("dishes"),
+    { paused } = await store();
+  const prior = await collection("availability")
+    .aggregate(
+      [
+        { $match: { day: { $gte: today } } },
+        { $sort: { revision: 1, at: 1 } },
+        {
+          $group: {
+            _id: { day: "$day", dish: "$dish" },
+            state: { $last: "$state" },
+          },
+        },
+      ],
+      opts(),
+    )
+    .toArray();
+  const last = new Map(
+    prior.map((x) => [x._id.day + "/" + x._id.dish, x.state]),
+  );
+  const busy = new Set(
+    await collection("attempts").distinct(
+      "day",
+      { day: { $gte: today } },
+      opts(),
+    ),
+  );
+  for (const day of await collection("movements").distinct(
+    "day",
+    { day: { $gte: today } },
+    opts(),
+  ))
+    busy.add(day);
+  const changes = [];
+  for (const { day, offerings } of services) {
+    if (busy.has(day)) {
+      await track(day);
+      continue;
+    }
+    for (const o of offerings) {
+      const state =
+        !o.cooking || !dishes.find((d) => d.id === o.dish)?.active
+          ? "unpublished"
+          : paused || o.paused
+            ? "paused"
+            : o.opening && o.online_limit !== 0
+              ? "available"
+              : "depleted";
+      if (last.get(day + "/" + o.dish) !== state)
+        changes.push({
+          day,
+          dish: o.dish,
+          state,
+          at: now(),
+          revision: revision(),
+        });
+    }
+  }
+  await many("availability", changes);
+}
 export async function manage(p: Person, action: string, raw: unknown) {
   permit(p, ...leads);
   return tx(async () => {
+    await invalidate();
     const { settings: c } = await store();
     if (action === "pause") {
       const paused = z.boolean().parse(raw);
-      await q("update stores set paused=$1", [paused]);
+      await put("stores", { id: 1 }, { $set: { paused } });
       await audit(p, action, paused);
-      for (const r of await q<{ day: string }>(
-        "select day from service where day>=$1 and published",
-        [dayAt(c)],
-      ))
-        await track(r.day);
+      await refreshDays(dayAt(c));
     } else if (action === "daily") {
       return plan(p, c, raw);
     } else if (action === "catalog") {
       const d = dish.parse(raw);
       const { id, ...values } = d;
-      await q(
-        "update dishes set " +
-          Object.keys(values)
-            .map((k, i) => k + "=$" + (i + 2))
-            .join(",") +
-          " where id=$1",
-        [id, ...Object.values(values)],
-      );
+      if (d.photo.startsWith("/api/photo/"))
+        check(
+          await one("uploads", { id: d.photo.split("/").pop() }),
+          "Upload the photo first.",
+        );
+      await put("dishes", { id }, { $set: values });
       await audit(p, action, d);
-      for (const r of await q<{ day: string }>(
-        "select day from service where day>=$1 and published",
-        [dayAt(c)],
-      ))
-        await track(r.day);
+      await refreshDays(dayAt(c));
     } else if (action === "settings") {
       permit(p, "owner");
       const s = settings.parse(raw);
@@ -201,21 +268,30 @@ export async function manage(p: Person, action: string, raw: unknown) {
         ] as const
       ).some((k) => s[k] !== c[k]);
       if (scheduleChanged) {
-        const booked = await q<{ id: string; day: string }>(
-          `select a.id,a.day from attempts a left join bookings b on b.attempt=a.id where a.state='held' or b.status in ('Confirmed','Preparing','Ready for pickup')`,
-        );
         check(
-          !booked.length,
-          "Pause bookings and resolve affected orders first. " +
-            booked.map((b) => b.day + " SB-" + b.id.slice(0, 8)).join(", "),
+          !(await one("attempts", { state: "held" })) &&
+            !(await one("bookings", {
+              status: { $in: ["Confirmed", "Preparing", "Ready for pickup"] },
+            })),
+          "Pause bookings and resolve affected orders first.",
         );
-        for (const r of await q<{ day: string }>(
-          "select day from service where published and day>=$1",
-          [dayAt(c)],
-        ))
-          await makeSlots(r.day, s);
+        const days = await collection("service").distinct(
+          "day",
+          { published: true, day: { $gte: dayAt(c) } },
+          opts(),
+        );
+        if (days.length)
+          await collection("service").bulkWrite(
+            days.map((day) => ({
+              updateOne: {
+                filter: { day },
+                update: { $set: { slots: windows(day, s) } },
+              },
+            })),
+            opts(),
+          );
       }
-      await q("update stores set settings=$1", [s]);
+      await put("stores", { id: 1 }, { $set: { settings: s } });
       await audit(p, action, s);
     } else if (action === "role") {
       permit(p, "owner");
@@ -226,17 +302,12 @@ export async function manage(p: Person, action: string, raw: unknown) {
         })
         .parse(raw);
       check(
-        await one(
-          "update profiles set role=$2 where email=$1 and role<>'owner' returning id",
-          [b.email, b.role],
-        ),
+        await one("profiles", { email: b.email, role: { $ne: "owner" } }),
         "Use an existing non-owner account.",
       );
-      await q(
-        "delete from sessions where person in (select id from profiles where email=$1)",
-        [b.email],
-      );
-      await audit(p, action, b);
+      const user = await one("profiles", { email: b.email });
+      await put("profiles", { email: b.email }, { $set: { role: b.role } });
+      await remove("sessions", { person: user!.id });
     } else throw new Problem("Unknown action.", 400);
   });
 }
@@ -246,35 +317,55 @@ export async function workspace(p: Person, date?: string): Promise<Staff> {
     const menu = await readMenu(date, true),
       lead = leads.includes(p.role);
     const status = lead ? await health() : null;
-    const rows = await tickets(
-      "a.day=$1 and " +
-        (lead
-          ? "(a.state='held' or a.outcome in ('checking','paid'))"
-          : "b.status in ('Confirmed','Preparing','Ready for pickup')"),
-      [menu.day],
-      lead ? "lead" : "staff",
-    );
+    const rows = await tickets({ day: menu.day }, lead ? "lead" : "staff");
     return {
       menu,
       tickets: rows,
       people:
         p.role === "owner"
-          ? await q<Person>(
-              "select email,role from profiles where role<>'customer'",
-            )
+          ? await collection("profiles")
+              .find(
+                { role: { $ne: "customer" } },
+                { ...opts(), projection: { _id: 0, email: 1, role: 1 } },
+              )
+              .project<Person>({ _id: 0, email: 1, role: 1 })
+              .toArray()
           : [],
       moves: lead
-        ? await q<Staff["moves"][number]>(
-            "select dish,kind,qty,reason,ready from movements where day=$1 order by created desc",
-            [menu.day],
-          )
+        ? await collection("movements")
+            .find(
+              { day: menu.day },
+              {
+                ...opts(),
+                projection: {
+                  _id: 0,
+                  dish: 1,
+                  kind: 1,
+                  qty: 1,
+                  reason: 1,
+                  ready: 1,
+                },
+                sort: { created: -1 },
+              },
+            )
+            .project<Staff["moves"][number]>({
+              _id: 0,
+              dish: 1,
+              kind: 1,
+              qty: 1,
+              reason: 1,
+              ready: 1,
+            })
+            .toArray()
         : [],
       alerts: status ? status.incidents + Number(!status.worker) : 0,
       published: (
-        await q<{ day: string }>("select day from service where day>=$1", [
-          menu.today,
-        ])
-      ).map((d) => d.day),
+        await collection("service").distinct(
+          "day",
+          { day: { $gte: menu.today } },
+          opts(),
+        )
+      ).sort() as string[],
     };
   }, false);
 }

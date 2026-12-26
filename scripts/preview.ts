@@ -5,7 +5,10 @@ async function preview() {
   load("./scripts/local.cjs")();
   const { migrate } = await import("./migrate");
   await migrate();
-  if (process.argv.includes("--seed")) return;
+  if (process.argv.includes("--seed")) {
+    await (await import("../lib/db")).client().close();
+    return;
+  }
   const server = spawn(
     process.execPath,
     [
@@ -23,6 +26,6 @@ async function preview() {
   await import("./worker");
 }
 preview().catch((e) => {
-  console.error(e.message);
+  console.error("Demo unavailable", e.name);
   process.exit(1);
 });

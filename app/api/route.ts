@@ -4,7 +4,11 @@ import { randomBytes } from "node:crypto";
 import { createClient } from "@supabase/supabase-js";
 import {
   tx,
-  q,
+  insert,
+  put,
+  find,
+  remove,
+  now,
   one,
   permit,
   limit,
@@ -64,20 +68,25 @@ async function signIn(input: unknown, session: string) {
   const key = randomBytes(32).toString("hex");
   const result = await tx(async () => {
     if (!demo)
-      await q(
-        "insert into profiles(id,email) values($1,$2) on conflict(id) do update set email=$2",
-        [uid, email],
+      await put(
+        "profiles",
+        { id: uid },
+        {
+          $set: { email },
+          $setOnInsert: { id: uid, name: "", role: "customer", cart: {} },
+        },
+        true,
       );
-    const user = await one<Person>("select * from profiles where email=$1", [
-      email,
-    ]);
+    const user = await one<Person>("profiles", { email });
     check(user && (demo || user.id === uid), "Sign in failed.", 401);
     if (user.role !== "customer" && !mfa) return { mfa: true };
-    await q("insert into sessions values($1,$2,$3,now()+interval '12 hours')", [
-      digest(key),
-      user.id,
+    await insert("sessions", {
+      token: digest(key),
+      person: user.id,
       mfa,
-    ]);
+      expires: now(43200000),
+      purge: new Date(Date.now() + 43200000),
+    });
     return { user };
   });
   const r = reply(result);
@@ -133,30 +142,28 @@ export async function POST(req: NextRequest) {
         );
       });
     }
-    const p = await tx(
-      () =>
-        one<Person>(
-          "select p.* from sessions s join profiles p on p.id=s.person where s.token=$1 and s.expires>now() and (s.mfa or p.role='customer')",
-          [cookie],
-        ),
-      false,
-    );
+    const p = await tx(async () => {
+      const s = await one("sessions", {
+        token: cookie,
+        expires: { $gt: now() },
+      });
+      if (!s) return null;
+      return one<Person>("profiles", {
+        id: s.person,
+        ...(s.mfa ? {} : { role: "customer" }),
+      });
+    }, false);
     if (action === "me")
       return reply({
-        user: p || null,
-        orders: p ? await tickets("a.person=$1", [p.id]) : [],
+        user: p,
+        orders: p ? await tickets({ person: p.id }) : [],
         favorites: p
-          ? (
-              await q<{ dish: number }>(
-                "select dish from favorites where person=$1",
-                [p.id],
-              )
-            ).map((f) => f.dish)
+          ? (await find("favorites", { person: p.id })).map((f) => f.dish)
           : [],
       });
     permit(p);
     if (action === "logout") {
-      await q("delete from sessions where token=$1", [cookie]);
+      await remove("sessions", { token: cookie });
       const r = reply({ ok: true });
       r.cookies.delete(session);
       return r;
@@ -172,31 +179,45 @@ export async function POST(req: NextRequest) {
           }),
         )
         .parse(data);
-      await q("update profiles set cart=$1 where id=$2", [cart, p.id]);
+      await put("profiles", { id: p.id }, { $set: { cart } });
     } else if (action === "name") {
-      await q("update profiles set name=$1 where id=$2", [
-        z.string().trim().min(1).max(70).parse(data),
-        p.id,
-      ]);
+      await put(
+        "profiles",
+        { id: p.id },
+        { $set: { name: z.string().trim().min(1).max(70).parse(data) } },
+      );
     } else if (action === "save") {
       const b = z.object({ id: item, saved: z.boolean() }).parse(data);
-      await q(
-        b.saved
-          ? "insert into favorites(person,dish) values($1,$2) on conflict do nothing"
-          : "delete from favorites where person=$1 and dish=$2",
-        [p.id, b.id],
-      );
+      const filter = { person: p.id, dish: b.id };
+      if (b.saved)
+        await put(
+          "favorites",
+          filter,
+          { $setOnInsert: { ...filter, created: now() } },
+          true,
+        );
+      else await remove("favorites", filter);
     } else if (action === "rating") {
       const b = z
         .object({ id, dish: item, stars: z.int().min(1).max(5) })
         .parse(data);
-      check(
-        await one(
-          `insert into ratings select a.id,l.dish,$4 from attempts a join bookings b on b.attempt=a.id join lines l using(attempt) where a.person=$1 and a.id=$2 and l.dish=$3 and b.status='Collected' on conflict(attempt,dish) do update set stars=excluded.stars returning stars`,
-          [p.id, b.id, b.dish, b.stars],
-        ),
-        "Only collected dishes can be rated.",
-      );
+      await tx(async () => {
+        check(
+          (await one("attempts", {
+            id: b.id,
+            person: p.id,
+            "lines.dish": b.dish,
+          })) &&
+            (await one("bookings", { attempt: b.id, status: "Collected" })),
+          "Only collected dishes can be rated.",
+        );
+        await put(
+          "ratings",
+          { attempt: b.id, dish: b.dish },
+          { $set: { stars: b.stars } },
+          true,
+        );
+      });
     } else if (action === "hold") {
       permit(p, "customer");
       await limit("pay:" + p.id, 8);
@@ -254,15 +275,9 @@ export async function POST(req: NextRequest) {
         .resize({ width: 1400, withoutEnlargement: true })
         .webp({ quality: 88 })
         .toBuffer();
-      return reply({
-        path:
-          "/api/photo/" +
-          (
-            await one("insert into uploads(data) values($1) returning id", [
-              bytes,
-            ])
-          ).id,
-      });
+      const key = crypto.randomUUID();
+      await insert("uploads", { id: key, data: bytes });
+      return reply({ path: "/api/photo/" + key });
     } else return reply(await manage(p, action, data));
     return reply({ ok: true });
   } catch (e) {

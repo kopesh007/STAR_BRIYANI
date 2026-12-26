@@ -1,6 +1,19 @@
 import Stripe from "stripe";
 import { attempt, capture, release, notify, type Attempt } from "./orders";
-import { mode, demo, tx, q, one, check, reportError } from "./db";
+import {
+  mode,
+  demo,
+  tx,
+  collection,
+  opts,
+  find,
+  put,
+  now,
+  remove,
+  store,
+  check,
+  reportError,
+} from "./db";
 const live = mode === "live";
 let provider: Stripe | undefined;
 export function stripe() {
@@ -64,9 +77,17 @@ export async function startPayment(key: string) {
     url = s.url;
   }
   await tx(async () => {
-    await q(
-      "update attempts set provider=$2,url=case when state='held' then $3 end where id=$1 and provider is null",
-      [key, session, url],
+    await collection("attempts").updateOne(
+      { id: key, provider: null },
+      [
+        {
+          $set: {
+            provider: session,
+            url: { $cond: [{ $eq: ["$state", "held"] }, url, null] },
+          },
+        },
+      ],
+      opts(),
     );
   });
 }
@@ -85,14 +106,17 @@ export async function recordWebhook(raw: string, signature: string) {
   const s = e.data.object as Stripe.Checkout.Session;
   if (!s.metadata?.attempt) return;
   await tx(async () => {
-    await q(
-      "insert into events(id,provider) values($1,$2) on conflict do nothing",
-      [e.id, s.id],
+    await put(
+      "events",
+      { id: e.id },
+      { $setOnInsert: { id: e.id, provider: s.id, received: now() } },
+      true,
     );
-    await q("update attempts set provider=coalesce(provider,$2) where id=$1", [
-      s.metadata!.attempt,
-      s.id,
-    ]);
+    await put(
+      "attempts",
+      { id: s.metadata!.attempt, provider: null },
+      { $set: { provider: s.id } },
+    );
   });
 }
 async function close(key: string, outcome: string) {
@@ -100,10 +124,7 @@ async function close(key: string, outcome: string) {
     const a = await attempt(key);
     if (a?.state === "held") await release(a, outcome);
     else if (a?.outcome === "checking")
-      await q("update attempts set outcome=$2,issue=null where id=$1", [
-        key,
-        outcome,
-      ]);
+      await put("attempts", { id: key }, { $set: { outcome, issue: null } });
   });
 }
 export async function simulate(key: string, action: string) {
@@ -147,9 +168,10 @@ export async function reconcile(a: Attempt, cancel = false) {
       limit: 100,
     })) {
       if (s.client_reference_id === a.id && s.metadata?.attempt === a.id) {
-        await q(
-          "update attempts set provider=$2 where id=$1 and provider is null",
-          [a.id, s.id],
+        await put(
+          "attempts",
+          { id: a.id, provider: null },
+          { $set: { provider: s.id } },
         );
         await reconcile(await attempt(a.id), true);
         return;
@@ -204,16 +226,34 @@ export async function reconcile(a: Attempt, cancel = false) {
   }
 }
 async function refunds() {
-  const pending = await q<{
-    attempt: string;
-    reference: string;
-    payment: string;
-    amount: number;
-    currency: string;
-    retries: number;
-  }>(
-    `select r.*,p.reference payment,p.amount,p.currency from refunds r join payments p using(attempt) where status in ('requested','processing','retrying') and next_try<=now() order by next_try limit 20`,
-  );
+  const pending = await collection("refunds")
+    .aggregate([
+      {
+        $match: {
+          status: { $in: ["requested", "processing", "retrying"] },
+          next_try: { $lte: now() },
+        },
+      },
+      { $sort: { next_try: 1 } },
+      { $limit: 20 },
+      {
+        $lookup: {
+          from: "payments",
+          localField: "attempt",
+          foreignField: "attempt",
+          as: "p",
+        },
+      },
+      { $unwind: "$p" },
+      {
+        $set: {
+          payment: "$p.reference",
+          amount: "$p.amount",
+          currency: "$p.currency",
+        },
+      },
+    ])
+    .toArray();
   for (const r of pending) {
     try {
       let status = "succeeded",
@@ -243,38 +283,70 @@ async function refunds() {
             ? "failed"
             : "processing";
       await tx(async () => {
-        const x = await one(
-          "update refunds set reference=$2,status=$3,resolved=case when $4 then now() end,next_try=now()+interval '45 seconds' where attempt=$1 and status<>'refunded' returning attempt",
-          [r.attempt, ref, next, done],
+        const x = await put(
+          "refunds",
+          { attempt: r.attempt, status: { $ne: "refunded" } },
+          {
+            $set: {
+              reference: ref,
+              status: next,
+              resolved: done ? now() : null,
+              next_try: now(45000),
+            },
+          },
         );
-        if (x && next !== "processing") {
+        if (x.matchedCount && next !== "processing") {
           await notify(
             r.attempt,
             done ? "Refunded" : "Refund needs assistance",
           );
           if (done)
-            await q("update attempts set issue=null where id=$1", [r.attempt]);
+            await put("attempts", { id: r.attempt }, { $set: { issue: null } });
         }
       });
     } catch (e) {
       reportError(e, "refund");
-      await q(
-        "update refunds set retries=retries+1,next_try=now()+interval '1 minute',status=case when retries>=7 then 'failed' else 'retrying' end where attempt=$1 and status<>'refunded'",
-        [r.attempt],
+      await put(
+        "refunds",
+        { attempt: r.attempt, status: { $ne: "refunded" } },
+        {
+          $inc: { retries: 1 },
+          $set: {
+            next_try: now(60000),
+            status: r.retries >= 7 ? "failed" : "retrying",
+          },
+        },
       );
     }
   }
 }
 async function mail() {
-  const rows = await q<{
-    id: string;
-    email: string;
-    recipient: string;
-    message: string;
-    attempt: string;
-  }>(
-    `select o.*,u.email from outbox o join attempts a on a.id=o.attempt join profiles u on u.id=a.person where sent is null and retries<10 and next_try<=now() limit 20`,
-  );
+  const rows = await collection("outbox")
+    .aggregate([
+      {
+        $match: { sent: null, retries: { $lt: 10 }, next_try: { $lte: now() } },
+      },
+      { $sort: { next_try: 1 } },
+      { $limit: 20 },
+      {
+        $lookup: {
+          from: "attempts",
+          localField: "attempt",
+          foreignField: "id",
+          as: "a",
+        },
+      },
+      {
+        $lookup: {
+          from: "profiles",
+          localField: "a.person",
+          foreignField: "id",
+          as: "p",
+        },
+      },
+      { $set: { email: { $first: "$p.email" } } },
+    ])
+    .toArray();
   for (const row of rows) {
     try {
       const customer = row.recipient === "customer";
@@ -300,57 +372,84 @@ async function mail() {
         });
         check(r.ok, "Email unavailable.");
       }
-      await q("update outbox set sent=now() where id=$1", [row.id]);
+      await put("outbox", { id: row.id }, { $set: { sent: now() } });
     } catch (e) {
       reportError(e, "notification");
-      await q(
-        "update outbox set retries=retries+1,next_try=now()+interval '30 seconds'*(retries+1) where id=$1",
-        [row.id],
+      await put(
+        "outbox",
+        { id: row.id, sent: null },
+        {
+          $inc: { retries: 1 },
+          $set: { next_try: now(30000 * (row.retries + 1)) },
+        },
       );
     }
   }
 }
 export async function tick() {
+  const stale = { state: "held", expires: { $lt: now(-90000) } };
   await tx(async () => {
-    await q("delete from limits where at<now()-interval '10 minutes'");
-    await q("delete from sessions where expires<=now()");
-    const stale = await q<{ id: string }>(
-      "select id from attempts where state='held' and expires<now()-interval '90 seconds'",
-    );
-    for (const x of stale) {
+    for (const x of await find("attempts", stale, {}, 30)) {
       await release(await attempt(x.id), "checking");
-      await q(
-        "update attempts set issue='Reservation released · verify payment' where id=$1",
-        [x.id],
+      await put(
+        "attempts",
+        { id: x.id },
+        { $set: { issue: "Reservation released · verify payment" } },
       );
     }
+    await put("installation", { mode }, { $set: { heartbeat: now() } });
   });
-  const list = await q<{ id: string }>(
-    `select distinct a.id from attempts a left join events e on e.provider=a.provider and processed is null where e.id is not null or ((a.state='held' or a.outcome='checking') and (a.checked is null or a.checked<now()-interval '12 seconds' or a.expires<=now() and a.state='held')) limit 30`,
+  const events = await find(
+    "events",
+    { processed: null },
+    { received: 1 },
+    100,
+  );
+  const list = await find(
+    "attempts",
+    {
+      $or: [
+        { provider: { $in: events.map((e) => e.provider) } },
+        {
+          $and: [
+            { $or: [{ state: "held" }, { outcome: "checking" }] },
+            {
+              $or: [
+                { checked: null },
+                { checked: { $lt: now(-12000) } },
+                { state: "held", expires: { $lte: now() } },
+              ],
+            },
+          ],
+        },
+      ],
+    },
+    { checked: 1 },
+    30,
   );
   for (const x of list) {
     const a = await attempt(x.id);
     try {
-      const events = await q<{ id: string }>(
-        "select id from events where provider=$1 and processed is null",
-        [a.provider],
-      );
       await reconcile(a);
-      await q("update events set processed=now() where id=any($1)", [
-        events.map((e) => e.id),
-      ]);
-      await q("update attempts set checked=now() where id=$1", [a.id]);
+      const matching = events.filter((e) => e.provider === a.provider);
+      if (matching.length)
+        await collection("events").updateMany(
+          { id: { $in: matching.map((e) => e.id) } },
+          { $set: { processed: now() } },
+        );
+      await put("attempts", { id: a.id }, { $set: { checked: now() } });
     } catch (e) {
       reportError(e, "reconcile");
-      await q(
-        "update attempts set issue='Payment needs review',checked=now() where id=$1",
-        [a.id],
+      await put(
+        "attempts",
+        { id: a.id },
+        { $set: { issue: "Payment needs review", checked: now() } },
       );
     }
   }
   await refunds();
   await mail();
-  await q(
-    "delete from outbox where sent<now()-make_interval(days=>(select (settings->>'retention')::int from stores))",
-  );
+  await remove("outbox", {
+    sent: { $lt: now(-86400000 * (await store()).settings.retention) },
+  });
 }

@@ -1,6 +1,20 @@
 import { TZDate } from "@date-fns/tz";
 import { format, addDays } from "date-fns";
-import { q, one, mode, demo, store, check } from "./db";
+import {
+  invalidate,
+  collection,
+  opts,
+  find,
+  put,
+  many,
+  healthy,
+  revision,
+  one,
+  mode,
+  demo,
+  store,
+  check,
+} from "./db";
 import type { Menu, Food, Slot, Settings } from "./types";
 export function dayAt(c: Settings, delta = 0, now = Date.now()) {
   return format(addDays(new TZDate(now, c.zone), delta), "yyyy-MM-dd");
@@ -23,33 +37,38 @@ export function schedule(day: string, c: Settings) {
     });
   return list;
 }
+export function windows(day: string, c: Settings) {
+  return schedule(day, c).map((s) => ({
+    ...s,
+    id: crypto.randomUUID(),
+    orders: c.orders,
+    portions: c.portions,
+  }));
+}
 export async function makeSlots(day: string, c: Settings) {
-  const slots = schedule(day, c);
-  await q(
-    `insert into slots(day,start_at,end_at,orders,portions) select $1,x.s,x.e,$2,$3 from unnest($4::timestamptz[],$5::timestamptz[]) x(s,e)
- on conflict(day,start_at) do update set end_at=excluded.end_at,orders=excluded.orders,portions=excluded.portions`,
-    [
-      day,
-      c.orders,
-      c.portions,
-      slots.map((x) => x.start),
-      slots.map((x) => x.end),
-    ],
-  );
-  await q(
-    "delete from slots where day=$1 and start_at<>all($2::timestamptz[]) and id not in(select slot from attempts)",
-    [day, slots.map((x) => x.start)],
-  );
-  await q(
-    "update slots set orders=0,portions=0 where day=$1 and start_at<>all($2::timestamptz[])",
-    [day, slots.map((x) => x.start)],
-  );
+  await put("service", { day }, { $set: { slots: windows(day, c) } });
 }
 export async function draft(day: string, copy = false) {
-  await q("insert into service(day) values($1) on conflict do nothing", [day]);
-  await q(
-    `insert into offerings(day,dish,cooking,special) select $1,d.id,coalesce(o.cooking,true),coalesce(o.special,false) from dishes d left join offerings o on o.day=(select max(day) from service where day<$1) and o.dish=d.id and $2 on conflict do nothing`,
-    [day, copy],
+  const prior = copy
+    ? await one("service", { day: { $lt: day } }, { day: -1 })
+    : null;
+  const offerings = Array.from({ length: 6 }, (_, i) => {
+    const dish = i + 1,
+      old = prior?.offerings.find((o: { dish: number }) => o.dish === dish);
+    return {
+      dish,
+      opening: 0,
+      online_limit: null,
+      cooking: old?.cooking ?? true,
+      special: old?.special ?? false,
+      paused: false,
+    };
+  });
+  await put(
+    "service",
+    { day },
+    { $setOnInsert: { day, published: false, slots: [], offerings } },
+    true,
   );
 }
 export async function readMenu(date?: string, admin = false): Promise<Menu> {
@@ -57,12 +76,12 @@ export async function readMenu(date?: string, admin = false): Promise<Menu> {
     now = Date.now(),
     today = dayAt(c, 0, now),
     day = date || today;
-  const days = (
-    await q<{ day: string }>(
-      "select day from service where day>=$1 and published order by day",
-      [today],
-    )
-  ).map((d) => d.day);
+  const days = (await collection("service").distinct(
+    "day",
+    { day: { $gte: today }, published: true },
+    opts(),
+  )) as string[];
+  days.sort();
   const published = days.includes(day);
   const closed = c.closures.split(/[ ,\n]+/).includes(day);
   const open =
@@ -74,11 +93,7 @@ export async function readMenu(date?: string, admin = false): Promise<Menu> {
     demo ||
     Boolean(
       c.enabled &&
-      (
-        await one(
-          "select heartbeat>now()-interval '60 seconds' ok from installation",
-        )
-      ).ok &&
+      healthy() &&
       c.address &&
       c.map &&
       c.instructions &&
@@ -120,30 +135,86 @@ export async function readMenu(date?: string, admin = false): Promise<Menu> {
     blocked,
   };
   if (!published && !admin) return { ...base, foods: [], slots: [] };
-  const slots = await q<Slot>(
-    `select s.id,start_at as start,end_at as end,orders-count(distinct a.id)::int orders,portions-coalesce(sum(l.qty),0)::int portions
- from slots s left join attempts a on a.slot=s.id and (a.state='held' or (a.state='committed' and not exists (select 1 from bookings b where b.attempt=a.id and b.status='Cancelled'))) left join lines l on l.attempt=a.id where s.day=$1 and s.orders>0 group by s.id order by start_at`,
-    [day],
-  );
-  const foods = await q<Food>(
-    `select d.*,o.online_limit,coalesce(o.opening,0) opening,coalesce(o.cooking,true) cooking,coalesce(o.special,false) special,coalesce(o.paused,false) paused,
- coalesce(sum(qty) filter(where kind='batch'),0)::int batch, -coalesce(sum(qty) filter(where kind='walk'),0)::int walk, -coalesce(sum(qty) filter(where kind='waste'),0)::int waste, coalesce(sum(qty) filter(where kind='correction'),0)::int correction
- from dishes d left join offerings o on o.dish=d.id and o.day=$1 left join movements m on m.day=o.day and m.dish=o.dish group by d.id,o.day,o.dish order by sort,d.id`,
-    [day],
-  );
-  const changes = await q<{
+  const service = await one("service", { day });
+  const slots: Slot[] = service?.slots || [];
+  const dishes = await find<Food>("dishes", {}, { sort: 1, id: 1 });
+  const foods = dishes.map((d) => {
+    const o = service?.offerings.find((x: { dish: number }) => x.dish === d.id);
+    return {
+      ...d,
+      opening: o?.opening ?? 0,
+      online_limit: o?.online_limit ?? null,
+      cooking: o?.cooking ?? true,
+      special: o?.special ?? false,
+      paused: o?.paused ?? false,
+      batch: 0,
+      walk: 0,
+      waste: 0,
+      correction: 0,
+    };
+  });
+  const changes: {
     dish: number;
     at: string;
     qty: number;
     state: string;
     due: boolean;
-  }>(
-    `
- select dish,ready at,qty,'batch' state,false due from movements where day=$1 and kind='batch'
- union all select l.dish,s.start_at,-l.qty,a.state,coalesce(b.status in ('Confirmed','Preparing','Ready for pickup'),false)
- from attempts a join lines l on a.id=l.attempt join slots s on s.id=a.slot left join bookings b on b.attempt=a.id where a.day=$1 and a.state in ('held','committed') order by 2`,
-    [day],
+  }[] = [];
+  for (const m of await find("movements", { day })) {
+    const f = foods.find((x) => x.id === m.dish)!;
+    if (m.kind === "batch") {
+      f.batch += m.qty;
+      changes.push({
+        dish: m.dish,
+        at: m.ready,
+        qty: m.qty,
+        state: "batch",
+        due: false,
+      });
+    } else if (m.kind === "walk") f.walk -= m.qty;
+    else if (m.kind === "waste") f.waste -= m.qty;
+    else f.correction += m.qty;
+  }
+  const allocated = collection("attempts").aggregate(
+    [
+      { $match: { day, state: { $in: ["held", "committed"] } } },
+      {
+        $lookup: {
+          from: "bookings",
+          localField: "id",
+          foreignField: "attempt",
+          as: "booking",
+        },
+      },
+      {
+        $project: {
+          slot: 1,
+          start: 1,
+          state: 1,
+          lines: 1,
+          status: { $first: "$booking.status" },
+        },
+      },
+    ],
+    opts(),
   );
+  const byId = new Map(slots.map((s) => [s.id, s]));
+  for await (const a of allocated) {
+    const slot = byId.get(a.slot);
+    if (slot && a.status !== "Cancelled") {
+      slot.orders--;
+      for (const l of a.lines) slot.portions -= l.qty;
+    }
+    for (const l of a.lines)
+      changes.push({
+        dish: l.dish,
+        at: a.start,
+        qty: -l.qty,
+        state: a.state,
+        due: ["Confirmed", "Preparing", "Ready for pickup"].includes(a.status),
+      });
+  }
+  changes.sort((a, b) => a.at.localeCompare(b.at));
   for (const f of foods) {
     f.held = f.paid = f.due = 0;
     const events = new Map<number, number>();
@@ -234,6 +305,10 @@ export async function readMenu(date?: string, admin = false): Promise<Menu> {
 }
 export async function track(day: string) {
   const m = await readMenu(day, true);
+  const states = new Map<number, string>();
+  for (const r of await find("availability", { day }, { revision: 1, at: 1 }))
+    states.set(r.dish, r.state);
+  const updates = [];
   for (const f of m.foods) {
     check(
       f.left >= 0 && f.available >= 0,
@@ -249,9 +324,15 @@ export async function track(day: string) {
             : f.held
               ? "held"
               : "depleted";
-    await one(
-      `insert into availability(day,dish,state) select $1,$2,$3 where (select state from availability where day=$1 and dish=$2 order by id desc limit 1) is distinct from $3`,
-      [day, f.id, state],
-    );
+    if (states.get(f.id) !== state)
+      updates.push({
+        day,
+        dish: f.id,
+        state,
+        at: new Date().toISOString(),
+        revision: revision(),
+      });
   }
+  await many("availability", updates);
+  await invalidate();
 }

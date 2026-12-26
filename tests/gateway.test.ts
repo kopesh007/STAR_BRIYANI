@@ -1,20 +1,14 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createRequire } from "node:module";
-import { Pool } from "pg";
+import { setup } from "./mongo";
 import { randomUUID } from "node:crypto";
 import type { Person } from "../lib/types";
 import { review } from "../lib/types";
 test("Stripe SDK signature and payment checks with local fixtures", async (t) => {
-  createRequire(process.cwd() + "/package.json")("./scripts/local.cjs")();
-  const schema = "gateway_" + Date.now();
-  const setup = new Pool({ connectionString: process.env.DATABASE_URL });
-  await setup.query("create schema " + schema);
+  const db = await setup(t, "staging");
   const secret = randomUUID();
   Object.assign(process.env, {
     STAR_MODE: "staging",
-    DATABASE_URL:
-      process.env.DATABASE_URL + "?options=-csearch_path%3D" + schema,
     STRIPE_SECRET_KEY: "sk_test_" + randomUUID(),
     STRIPE_ACCOUNT: "acct_fixture",
     STRIPE_WEBHOOK_SECRET: secret,
@@ -24,21 +18,20 @@ test("Stripe SDK signature and payment checks with local fixtures", async (t) =>
     RESEND_API_KEY: "fixture",
     STAFF_EMAIL: "staff@example.invalid",
   });
-  const db = await import("../lib/db");
-  t.after(async () => {
-    await db.pool.end();
-    await setup.query("drop schema " + schema + " cascade");
-    await setup.end();
-  });
   const { migrate } = await import("../scripts/migrate");
   const { draft, dayAt, makeSlots, readMenu } = await import("../lib/menu");
   const { hold, attempt } = await import("../lib/orders");
   const { reconcile, recordWebhook, stripe, simulate } =
     await import("../lib/gateway");
   await migrate();
-  const owner = await db.one<Person>(
-    "insert into profiles(id,email) values(gen_random_uuid(),'test@example.invalid') returning *",
-  );
+  const owner: Person = {
+    id: randomUUID(),
+    email: "test@example.invalid",
+    name: "",
+    role: "customer",
+    cart: {},
+  };
+  await db.insert("profiles", owner);
   const c = (await db.store()).settings;
   const day = dayAt(c, 1);
   const config = {
@@ -51,13 +44,20 @@ test("Stripe SDK signature and payment checks with local fixtures", async (t) =>
     cancel: "Test",
     missed: "Test",
   };
-  await db.q("update stores set settings=$1", [config]);
-  await db.q("delete from limits");
-  await db.q("update dishes set price=12500");
+  await db.put("stores", { id: 1 }, { $set: { settings: config } });
+  await db.put(
+    "installation",
+    { mode: "staging" },
+    { $set: { heartbeat: db.now() } },
+  );
+  await db.collection("dishes").updateMany({}, { $set: { price: 12500 } });
   await draft(day);
   await makeSlots(day, c);
-  await db.q("update service set published=true");
-  await db.q("update offerings set opening=2");
+  await db.put(
+    "service",
+    { day },
+    { $set: { published: true, "offerings.$[].opening": 2 } },
+  );
   const m = await readMenu(day);
   const slot = m.slots[4].id;
   const lines = [{ dish: 1, price: 12500, name: "Chicken Biryani", qty: 1 }];
@@ -110,16 +110,16 @@ test("Stripe SDK signature and payment checks with local fixtures", async (t) =>
   await t.test("reject tampering and simulator outside demo", async () => {
     await assert.rejects(recordWebhook(payload + " ", signature));
     await assert.rejects(simulate(key, "pay"));
-    assert.equal((await db.q("select * from events")).length, 0);
+    assert.equal((await db.find("events")).length, 0);
   });
   await t.test(
     "duplicate signed completion without payment creates no ticket",
     async () => {
       await recordWebhook(payload, signature);
       await recordWebhook(payload, signature);
-      assert.equal((await db.q("select * from events")).length, 1);
+      assert.equal((await db.find("events")).length, 1);
       await reconcile(await attempt(key));
-      assert.equal((await db.q("select * from bookings")).length, 0);
+      assert.equal((await db.find("bookings")).length, 0);
     },
   );
   await t.test("wrong amount and uncaptured charge rejected", async () => {
@@ -131,7 +131,7 @@ test("Stripe SDK signature and payment checks with local fixtures", async (t) =>
       reconcile(await attempt(key)),
       /Capture requires review/,
     );
-    assert.equal((await db.q("select * from payments")).length, 0);
+    assert.equal((await db.find("payments")).length, 0);
   });
   await t.test(
     "repeated verified capture after browser close creates a single ticket",
@@ -141,9 +141,9 @@ test("Stripe SDK signature and payment checks with local fixtures", async (t) =>
         reconcile(await attempt(key)),
         reconcile(await attempt(key)),
       ]);
-      assert.equal((await db.q("select * from payments")).length, 1);
-      assert.equal((await db.q("select * from bookings")).length, 1);
-      assert.equal((await db.q("select * from outbox")).length, 2);
+      assert.equal((await db.find("payments")).length, 1);
+      assert.equal((await db.find("bookings")).length, 1);
+      assert.equal((await db.find("outbox")).length, 2);
       assert.equal((await readMenu(day)).foods[0].left, 1);
     },
   );

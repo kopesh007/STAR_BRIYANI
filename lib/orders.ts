@@ -1,6 +1,21 @@
 import { z } from "zod";
 import { randomInt } from "node:crypto";
-import { check, tx, one, q, Problem, permit, leads, audit, staff } from "./db";
+import {
+  check,
+  invalidate,
+  tx,
+  one,
+  insert,
+  put,
+  now,
+  collection,
+  opts,
+  Problem,
+  permit,
+  leads,
+  audit,
+  staff,
+} from "./db";
 import { readMenu, track } from "./menu";
 import {
   review,
@@ -37,10 +52,7 @@ const order = z.object({
 export async function hold(person: Person, input: unknown) {
   const b = order.parse(input);
   return tx(async () => {
-    const prior = await one<{ id: string; revision: string }>(
-      "select id,revision from attempts where person=$1 and idem=$2",
-      [person.id, b.idem],
-    );
+    const prior = await one("attempts", { person: person.id, idem: b.idem });
     const hash = JSON.stringify(b);
     if (prior) {
       check(
@@ -50,10 +62,10 @@ export async function hold(person: Person, input: unknown) {
       return prior.id;
     }
     check(
-      !(await one(
-        "select id from attempts where person=$1 and (state='held' or outcome='checking')",
-        [person.id],
-      )),
+      !(await one("attempts", {
+        person: person.id,
+        $or: [{ state: "held" }, { outcome: "checking" }],
+      })),
       "A payment is already in progress. Check My orders.",
     );
     const m = await readMenu(b.day),
@@ -128,56 +140,131 @@ export async function hold(person: Person, input: unknown) {
       lead,
       ...prices,
     };
-    const a = await one<{ id: string }>(
-      `insert into attempts(person,idem,revision,day,slot,snapshot,total,currency,pickup,expires)
- values($1,$2,$3,$4,$5,$6,$7,$8,$9,clock_timestamp()+make_interval(mins=>$10)) returning id`,
-      [
-        person.id,
-        b.idem,
-        hash,
-        b.day,
-        b.slot,
-        snap,
-        prices.total,
-        c.currency,
-        b.pickup,
-        c.hold,
-      ],
-    );
-    for (const l of lines)
-      await q("insert into lines values($1,$2,$3,$4,$5,$6)", [
-        a.id,
-        b.day,
-        l.dish,
-        l.qty,
-        l.price,
-        l.name,
-      ]);
+    const a = {
+      id: crypto.randomUUID(),
+      person: person.id,
+      idem: b.idem,
+      revision: hash,
+      day: b.day,
+      slot: b.slot,
+      start: slot.start,
+      end: slot.end,
+      lines,
+      snapshot: snap,
+      total: prices.total,
+      currency: c.currency,
+      pickup: b.pickup,
+      expires: now(c.hold * 60000),
+      created: now(),
+      state: "held",
+      outcome: "pending",
+    };
+    await insert("attempts", a);
     await track(b.day);
     return a.id;
   });
 }
 export type Attempt = Ticket & { provider: string; person: string };
-export const attempt = (key: string) =>
-  one<Attempt>(
-    "select a.*,s.start_at as start,s.end_at as end from attempts a join slots s on s.id=a.slot where a.id=$1",
-    [key],
-  );
+export async function attempt(key: string) {
+  const a = await one<Attempt>("attempts", { id: key });
+  check(a, "Order unavailable.", 404);
+  return a;
+}
 export async function tickets(
-  where: string,
-  args: unknown[],
+  filter: { id?: string; person?: string; day?: string },
   view: "owner" | "staff" | "lead" = "owner",
 ) {
-  return q<Ticket>(
-    `select a.id,a.day,s.start_at start,s.end_at as end,a.expires,a.state,a.outcome,a.pickup,a.created,b.status,b.note,r.status refund,r.reason,p.captured,
- ${view === "owner" ? "case when b.status='Ready for pickup' or b.status in ('Confirmed','Preparing') then b.code end as code,a.url,u.email," : ""}
- ${view === "lead" ? "u.id customer,a.issue," : ""}
- ${view === "staff" ? "'{}'::jsonb snapshot,0 total," : "a.snapshot,a.total,"}a.currency,
- (select json_agg(json_build_object('dish',l.dish,'name',l.name,'price',${view === "staff" ? 0 : "l.price"},'qty',l.qty) order by l.dish) from lines l where l.attempt=a.id) as lines,
- (select coalesce(jsonb_object_agg(dish,stars),'{}') from ratings where attempt=a.id) as ratings
- from attempts a join profiles u on u.id=a.person join slots s on s.id=a.slot left join bookings b on b.attempt=a.id left join payments p on p.attempt=a.id left join refunds r on r.attempt=a.id where ${where} order by ${view === "owner" ? "a.created desc" : "s.start_at,a.created"}`,
-    args,
-  );
+  const pipeline: import("mongodb").Document[] = [{ $match: filter }];
+  if (view === "lead")
+    pipeline.push({
+      $match: {
+        $or: [{ state: "held" }, { outcome: { $in: ["checking", "paid"] } }],
+      },
+    });
+  pipeline.push({
+    $sort: view === "owner" ? { created: -1 } : { start: 1, created: 1 },
+  });
+  for (const from of ["bookings", "refunds", "payments", "ratings"])
+    pipeline.push({
+      $lookup: { from, localField: "id", foreignField: "attempt", as: from },
+    });
+  if (view === "staff")
+    pipeline.push({
+      $match: {
+        "bookings.status": {
+          $in: ["Confirmed", "Preparing", "Ready for pickup"],
+        },
+      },
+    });
+  if (view === "owner")
+    pipeline.push({
+      $lookup: {
+        from: "profiles",
+        localField: "person",
+        foreignField: "id",
+        as: "users",
+      },
+    });
+  const rows = await collection("attempts")
+    .aggregate(pipeline, opts())
+    .toArray();
+  return rows.map((a) => {
+    const b = a.bookings[0],
+      r = a.refunds[0];
+    const {
+      id,
+      day,
+      start,
+      end,
+      expires,
+      state,
+      outcome,
+      pickup,
+      created,
+      currency,
+    } = a;
+    return {
+      id,
+      day,
+      start,
+      end,
+      expires,
+      state,
+      outcome,
+      pickup,
+      created,
+      currency,
+      status: b?.status,
+      note: b?.note,
+      refund: r?.status,
+      reason: r?.reason,
+      captured: a.payments[0]?.captured,
+      ...(view === "owner"
+        ? {
+            code: ["Confirmed", "Preparing", "Ready for pickup"].includes(
+              b?.status,
+            )
+              ? b.code
+              : undefined,
+            url: a.url,
+            email: a.users[0]?.email,
+          }
+        : {}),
+      ...(view === "lead" ? { customer: a.person, issue: a.issue } : {}),
+      snapshot: view === "staff" ? {} : a.snapshot,
+      total: view === "staff" ? 0 : a.total,
+      lines: a.lines.map((l: Line) => ({
+        ...l,
+        price: view === "staff" ? 0 : l.price,
+      })),
+      ratings: Object.fromEntries(
+        a.ratings.map((r: { dish: number; stars: number }) => [
+          r.dish,
+          r.stars,
+        ]),
+      ),
+    } as Ticket;
+  });
 }
 export async function notify(
   key: string,
@@ -185,26 +272,54 @@ export async function notify(
   actor?: string,
   note?: string,
 ) {
-  await q(
-    "insert into history(attempt,actor,status,reason) values($1,$2,$3,$4)",
-    [key, actor, status, note],
-  );
-  await q(
-    "insert into outbox(attempt,message,recipient) values($1,$2,'customer'),($1,$2,'staff') on conflict do nothing",
-    [key, status],
-  );
+  await invalidate();
+  await insert("history", {
+    attempt: key,
+    actor,
+    status,
+    reason: note,
+    at: now(),
+  });
+  for (const recipient of ["customer", "staff"]) {
+    const filter = { attempt: key, message: status, recipient };
+    await put(
+      "outbox",
+      filter,
+      {
+        $setOnInsert: {
+          ...filter,
+          id: crypto.randomUUID(),
+          retries: 0,
+          next_try: now(),
+        },
+      },
+      true,
+    );
+  }
 }
 export async function release(a: Attempt, result: string) {
-  await q(
-    "update attempts set state='released',outcome=$2,url=null where id=$1 and state='held'",
-    [a.id, result],
+  await put(
+    "attempts",
+    { id: a.id, state: "held" },
+    { $set: { state: "released", outcome: result, url: null } },
   );
   await track(a.day);
 }
 export async function requestRefund(key: string, why: string) {
-  await q(
-    "insert into refunds(attempt,reason) values($1,$2) on conflict do nothing",
-    [key, why],
+  await put(
+    "refunds",
+    { attempt: key },
+    {
+      $setOnInsert: {
+        attempt: key,
+        reason: why,
+        status: "requested",
+        created: now(),
+        next_try: now(),
+        retries: 0,
+      },
+    },
+    true,
   );
   await notify(key, "Refund requested");
 }
@@ -227,25 +342,29 @@ export async function capture(p: Capture) {
         p.reference,
       "Payment details do not match.",
     );
-    if (await one("select 1 from payments where attempt=$1", [a.id])) return;
-    await q("insert into payments values($1,$2,$3,$4,$5)", [
-      a.id,
-      p.reference,
-      p.amount,
-      p.currency,
-      new Date(p.captured),
-    ]);
+    if (await one("payments", { attempt: a.id })) return;
+    await insert("payments", {
+      attempt: a.id,
+      reference: p.reference,
+      amount: p.amount,
+      currency: p.currency,
+      captured: new Date(p.captured).toISOString(),
+    });
     const valid =
       a.state === "held" &&
       p.captured <= Date.parse(a.expires) &&
       Date.now() + a.snapshot.lead * 60000 <= Date.parse(a.start);
-    await q(
-      "update attempts set outcome='paid',state=$2,issue=$3,url=null where id=$1",
-      [
-        a.id,
-        valid ? "committed" : "released",
-        valid ? null : "Late payment · refund required",
-      ],
+    await put(
+      "attempts",
+      { id: a.id },
+      {
+        $set: {
+          outcome: "paid",
+          state: valid ? "committed" : "released",
+          issue: valid ? null : "Late payment · refund required",
+          url: null,
+        },
+      },
     );
     if (!valid) {
       await requestRefund(
@@ -255,15 +374,18 @@ export async function capture(p: Capture) {
       await track(a.day);
       return;
     }
-    await q("insert into bookings(attempt,code) values($1,$2)", [
-      a.id,
-      String(randomInt(100000, 1000000)),
-    ]);
+    await insert("bookings", {
+      attempt: a.id,
+      code: String(randomInt(100000, 1000000)),
+      status: "Confirmed",
+      created: now(),
+    });
     await notify(a.id, "Confirmed");
-    await q("update profiles set cart='{}',name=$2 where id=$1", [
-      a.person,
-      a.pickup,
-    ]);
+    await put(
+      "profiles",
+      { id: a.person },
+      { $set: { cart: {}, name: a.pickup } },
+    );
     await track(a.day);
   });
 }
@@ -289,7 +411,7 @@ export async function change(p: Person, raw: unknown) {
     .parse(raw);
   return tx(async () => {
     const a = await attempt(b.id);
-    const t = (await tickets("a.id=$1", [b.id]))[0];
+    const t = (await tickets({ id: b.id }))[0];
     check(a && t.status, "Booking unavailable.", 404);
     const customer = p.id === a.person && p.role === "customer";
     if (!customer) permit(p, ...staff);
@@ -327,7 +449,7 @@ export async function change(p: Person, raw: unknown) {
           t.status === "Cancelled" && a.state === "committed",
           "Only cancelled, unused food can be returned once.",
         );
-        await q("update attempts set state='returned' where id=$1", [a.id]);
+        await put("attempts", { id: a.id }, { $set: { state: "returned" } });
         await track(a.day);
         return;
       } else if (next === "Refund") {
@@ -345,16 +467,23 @@ export async function change(p: Person, raw: unknown) {
             "The pickup window has not ended.",
           );
         if (next === "Delay") {
-          await q("update bookings set note=$2 where attempt=$1", [a.id, why]);
+          await put("bookings", { attempt: a.id }, { $set: { note: why } });
           await notify(a.id, "Delayed · " + why, p.id);
           return;
         }
         if (next === "Cancelled") await requestRefund(a.id, why);
       }
     }
-    await q(
-      "update bookings set status=$2,ready=case when $2='Ready for pickup' then now() else ready end,note=null where attempt=$1",
-      [a.id, next],
+    await put(
+      "bookings",
+      { attempt: a.id },
+      {
+        $set: {
+          status: next,
+          note: null,
+          ...(next === "Ready for pickup" ? { ready: now() } : {}),
+        },
+      },
     );
     await notify(a.id, next, p.id, b.reason);
     return reference(a.id);

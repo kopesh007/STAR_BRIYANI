@@ -14,10 +14,13 @@
     "worker": "tsx scripts/worker.ts",
     "preview": "tsx scripts/preview.ts",
     "e2e": "tsx tests/browser.ts",
+    "screens": "tsx scripts/screens.ts",
     "experience": "tsx tests/experience.ts",
     "glass": "tsx tests/glass.ts",
     "sync": "tsx tests/sync.ts",
-    "backup": "tsx scripts/backup.ts"
+    "import:postgres": "tsx scripts/import-postgres.ts",
+    "readiness": "tsx scripts/readiness.ts",
+    "owner": "tsx scripts/owner.ts"
   },
   "dependencies": {
     "@date-fns/tz": "^1",
@@ -28,7 +31,6 @@
     "lucide-react": "latest",
     "mongodb": "8.0.0",
     "next": "^16.5.3",
-    "pg": "^8",
     "react": "^19",
     "react-dom": "^19",
     "sharp": "0.35.6",
@@ -43,13 +45,12 @@
     "@types/react-dom": "^19",
     "eslint": "^9",
     "eslint-config-next": "^16.5.3",
+    "mongodb-memory-server-core": "^12.1.0",
     "playwright-core": "latest",
     "prettier": "^3",
     "tailwindcss": "^4",
     "tsx": "^4",
-    "typescript": "^5.9"
-  },
-  "optionalDependencies": {
-    "@embedded-postgres/windows-x64": "19.0.0-beta.20"
+    "typescript": "^5.9",
+    "pg": "^8"
   }
 }

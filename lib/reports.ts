@@ -1,71 +1,250 @@
 import { day } from "./orders";
-import { one, q, check, store } from "./db";
+import { collection, find, opts, check, store } from "./db";
+import { reference, type Line } from "./types";
+import { instant } from "./menu";
 import { z } from "zod";
+import { format } from "date-fns";
+import { TZDate } from "@date-fns/tz";
+import type { Document } from "mongodb";
+function group<T>(rows: T[], key: (r: T) => string) {
+  const groups = new Map<string, T[]>();
+  for (const r of rows) {
+    const k = key(r);
+    if (!groups.has(k)) groups.set(k, []);
+    groups.get(k)!.push(r);
+  }
+  return groups;
+}
 export async function reports(data: unknown) {
   const { start, end, search } = z
     .object({ start: day, end: day, search: z.string().max(100).default("") })
     .parse(data);
   check(start <= end, "Choose a valid range.");
-  const { settings: c } = await store(),
-    dates = [start, end],
-    local = [...dates, c.zone];
-  const money = await q(
-    `with ledger as (
- select currency,amount gross,0 refund from payments where (captured at time zone $3)::date between $1 and $2
- union all select p.currency,0,p.amount from refunds r join payments p using(attempt) where status='refunded' and (resolved at time zone $3)::date between $1 and $2)
- select currency,sum(gross) captured,sum(refund) refunded,sum(gross-refund) net,round(avg(nullif(gross,0))) average from ledger group by currency`,
-    local,
+  const { settings: c } = await store();
+  const range = { $gte: start, $lte: end },
+    period = {
+      $gte: new Date(instant(start, "00:00", c)).toISOString(),
+      $lt: new Date(instant(end, "24:00", c)).toISOString(),
+    };
+  const local = (at: string, pattern: string) =>
+    format(new TZDate(Date.parse(at), c.zone), pattern);
+  const ledger = new Map<
+    string,
+    { currency: string; captured: number; refunded: number; count: number }
+  >();
+  function book(p: Document, refund = false) {
+    const row = ledger.get(p.currency) || {
+      currency: p.currency,
+      captured: 0,
+      refunded: 0,
+      count: 0,
+    };
+    if (refund) row.refunded += p.amount;
+    else {
+      row.captured += p.amount;
+      row.count++;
+    }
+    ledger.set(p.currency, row);
+  }
+  for (const p of await find("payments", { captured: period })) book(p);
+  for await (const r of collection("refunds").aggregate(
+    [
+      { $match: { status: "refunded", resolved: period } },
+      {
+        $lookup: {
+          from: "payments",
+          localField: "attempt",
+          foreignField: "attempt",
+          as: "p",
+        },
+      },
+      { $unwind: "$p" },
+    ],
+    opts(),
+  ))
+    book(r.p, true);
+  const money = Array.from(
+    ledger.values(),
+    ({ currency, captured, refunded, count }) => ({
+      currency,
+      captured,
+      refunded,
+      net: captured - refunded,
+      average: count ? Math.round(captured / count) : null,
+    }),
   );
-  const dishes = await q(
-    `with detail as (
- select l.*,a.person,a.currency,b.status,r.status as refund,rt.stars from lines l join attempts a on a.id=l.attempt join bookings b using(attempt) left join refunds r using(attempt) left join ratings rt using(attempt,dish) where l.day between $1 and $2),
- valid as (select * from detail where status<>'Cancelled' and refund is null)
- select d.name,v.currency,coalesce(sum(v.qty),0) portions,count(distinct v.attempt) orders,coalesce(sum(v.qty*v.price),0) sales,
- (select count(*) from detail where dish=d.id and status='Cancelled') cancelled,
- (select count(*) from detail where dish=d.id and refund='refunded') refunds,
- (select count(distinct person) from favorites where dish=d.id and (created at time zone $3)::date between $1 and $2) saves,
- (select count(*) from (select person from valid where dish=d.id group by person having count(*)>1) buyers) repeat,
- (select coalesce(round(avg(stars),1)::text,'No ratings yet') from detail where dish=d.id) rating,
- (select count(stars) from detail where dish=d.id) ratings
- from dishes d left join valid v on d.id=v.dish group by d.id,v.currency order by portions desc`,
-    local,
-  );
-  const inventory = await q(
-    `with periods as (select *,lead(at) over(partition by day,dish order by id) until from availability where day between $1 and $2)
- select d.name,coalesce(-sum(qty) filter(where kind='walk'),0) counter,coalesce(sum(qty) filter(where kind='batch'),0) batches,coalesce(-sum(qty) filter(where kind='waste'),0) waste,
- (select count(*) from rejected where dish=d.id and day between $1 and $2) requests_short,
- (select count(*) from periods where dish=d.id and state='depleted') sellouts,
- (select coalesce(round(sum(greatest(0,extract(epoch from (least(coalesce(until,now()),(day+1)::timestamp at time zone $3)-greatest(at,day::timestamp at time zone $3))))/60)),0) from periods where dish=d.id and state='depleted') minutes_out
- from dishes d left join movements m on m.dish=d.id and m.day between $1 and $2 group by d.id order by d.id`,
-    local,
-  );
-  const windows = await q(
-    `select a.day,to_char(s.start_at at time zone $3,'HH24:MI') as pickup,count(*) orders,sum(x.n) portions,count(*) filter(where status='Missed') missed,
- round(100.0*count(*) filter(where status='Collected')/count(*),1) completion_pct,
- round(100.0*count(*) filter(where b.ready>s.start_at)/nullif(count(b.ready),0),1) late_ready_pct
- from bookings b join attempts a on a.id=b.attempt join slots s on s.id=a.slot join (select attempt,sum(qty) n from lines group by attempt)x on x.attempt=a.id where a.day between $1 and $2 and b.status<>'Cancelled' group by a.day,s.start_at order by portions desc`,
-    local,
-  );
-  const orders = await q(
-    `select a.day,'SB-'||upper(left(a.id::text,8)) booking,a.person customer,string_agg(l.qty||' × '||l.name,', ') items,p.currency,p.amount paid,r.status refund,b.status pickup from attempts a join lines l on a.id=l.attempt join payments p using(attempt) left join bookings b using(attempt) left join refunds r using(attempt)
- where a.day between $1 and $2 and ($3='' or a.id::text like lower(replace(upper($3),'SB-',''))||'%' or a.person::text=$3) group by a.id,p.attempt,r.status,b.status order by a.day desc`,
-    [...dates, search],
-  );
-  const reconciliation = await one(
-    `select count(*) captures,count(b.attempt) bookings,count(r.attempt) refund_requests,count(*) filter(where b.attempt is null and r.attempt is null) unassigned,count(*) filter(where a.total<>p.amount or a.total<>x.sales+(a.snapshot->>'charge')::int+case when (a.snapshot->>'inclusive')::boolean then 0 else (a.snapshot->>'tax')::int end) mismatches,coalesce(sum(x.n) filter(where a.state='committed'),0) consumed from attempts a join payments p on p.attempt=a.id left join bookings b using(attempt) left join refunds r using(attempt) join (select attempt,sum(qty) n,sum(qty*price) sales from lines group by attempt)x on x.attempt=a.id where a.day between $1 and $2`,
-    dates,
-  );
-  const events = await q(
-    `select a.day,d.name,a.state,to_char(a.at at time zone $3,'DD Mon HH24:MI') changed from availability a join dishes d on d.id=a.dish where day between $1 and $2 order by a.at desc`,
-    local,
-  );
+  const pipeline: Document[] = [
+    { $match: { day: range, outcome: "paid" } },
+    { $sort: { day: -1, created: -1 } },
+  ];
+  for (const from of ["bookings", "payments", "refunds", "ratings"])
+    pipeline.push({
+      $lookup: { from, localField: "id", foreignField: "attempt", as: from },
+    });
+  const list = await collection("attempts")
+    .aggregate(pipeline, opts())
+    .toArray();
+  const orders = [],
+    detail: Document[] = [],
+    active: Document[] = [];
+  const counts = {
+    captures: 0,
+    bookings: 0,
+    refund_requests: 0,
+    unassigned: 0,
+    mismatches: 0,
+    consumed: 0,
+  };
+  const prefix = search.toLowerCase().replace(/^sb-/, "");
+  for (const a of list) {
+    const b = a.bookings[0],
+      p = a.payments[0],
+      r = a.refunds[0],
+      s = a.snapshot;
+    if (!p) continue;
+    counts.captures++;
+    if (b) counts.bookings++;
+    if (r) counts.refund_requests++;
+    if (!r && !b) counts.unassigned++;
+    const lines: Line[] = a.lines,
+      qty = lines.reduce((n, l) => n + l.qty, 0);
+    if (
+      a.total !== p.amount ||
+      a.total !==
+        lines.reduce((n, l) => n + l.price * l.qty, 0) +
+          s.charge +
+          (s.inclusive ? 0 : s.tax)
+    )
+      counts.mismatches++;
+    if (a.state === "committed") counts.consumed += qty;
+    if (a.id.startsWith(prefix) || a.person === search)
+      orders.push({
+        day: a.day,
+        booking: reference(a.id),
+        customer: a.person,
+        items: lines.map((l) => l.qty + " × " + l.name).join(", "),
+        currency: p.currency,
+        paid: p.amount,
+        refund: r?.status ?? null,
+        pickup: b?.status ?? null,
+      });
+    if (!b) continue;
+    if (b.status !== "Cancelled")
+      active.push({ day: a.day, start: a.start, qty, ...b });
+    for (const l of lines)
+      detail.push({
+        ...l,
+        person: a.person,
+        currency: a.currency,
+        status: b.status,
+        refund: r?.status,
+        stars: a.ratings.find((x: Document) => x.dish === l.dish)?.stars,
+      });
+  }
+  const favorites = await find("favorites", { created: period });
+  const catalog = await find("dishes", {}, { id: 1 });
+  const dishes = catalog
+    .flatMap((d) => {
+      const rows = detail.filter((x) => x.dish === d.id),
+        valid = rows.filter((x) => x.status !== "Cancelled" && !x.refund);
+      const stars = rows.filter((x) => x.stars).map((x) => x.stars);
+      const byCurrency = group(valid, (x) => x.currency);
+      if (!byCurrency.size) byCurrency.set("", []);
+      return Array.from(byCurrency, ([currency, items]) => ({
+        name: d.name,
+        currency: currency || null,
+        portions: items.reduce((n, x) => n + x.qty, 0),
+        orders: items.length,
+        sales: items.reduce((n, x) => n + x.qty * x.price, 0),
+        cancelled: rows.filter((x) => x.status === "Cancelled").length,
+        refunds: rows.filter((x) => x.refund === "refunded").length,
+        saves: favorites.filter((x) => x.dish === d.id).length,
+        repeat: [...group(valid, (x) => x.person).values()].filter(
+          (x) => x.length > 1,
+        ).length,
+        rating: stars.length
+          ? (stars.reduce((n, x) => n + x, 0) / stars.length).toFixed(1)
+          : "No ratings yet",
+        ratings: stars.length,
+      }));
+    })
+    .sort((a, b) => b.portions - a.portions);
+  const movements = await find("movements", { day: range }),
+    rejected = await find("rejected", { day: range }),
+    history = await find(
+      "availability",
+      { day: range },
+      { day: 1, revision: 1, at: 1 },
+    );
+  const inventory = catalog.map((d) => {
+    const sum = (kind: string) =>
+      movements
+        .filter((m) => m.dish === d.id && m.kind === kind)
+        .reduce((n, m) => n + m.qty, 0);
+    const states = history.filter((x) => x.dish === d.id);
+    let sellouts = 0,
+      ms = 0;
+    states.forEach((x, i) => {
+      if (x.state !== "depleted") return;
+      sellouts++;
+      const next = states[i + 1];
+      ms += Math.max(
+        0,
+        Math.min(
+          instant(x.day, "24:00", c),
+          next?.day === x.day ? Date.parse(next.at) : Date.now(),
+        ) - Math.max(instant(x.day, "00:00", c), Date.parse(x.at)),
+      );
+    });
+    return {
+      name: d.name,
+      counter: -sum("walk"),
+      batches: sum("batch"),
+      waste: -sum("waste"),
+      requests_short: rejected.filter((x) => x.dish === d.id).length,
+      sellouts,
+      minutes_out: Math.round(ms / 60000),
+    };
+  });
+  const events = history
+    .sort((a, b) => b.at.localeCompare(a.at))
+    .map((x) => ({
+      day: x.day,
+      name: catalog.find((d) => d.id === x.dish)?.name,
+      state: x.state,
+      changed: local(x.at, "dd MMM HH:mm"),
+    }));
+  const windows = Array.from(
+    group(active, (x) => x.start),
+    ([start, rows]) => {
+      const ready = rows.filter((x) => x.ready);
+      return {
+        day: rows[0].day,
+        pickup: local(start, "HH:mm"),
+        orders: rows.length,
+        portions: rows.reduce((n, x) => n + x.qty, 0),
+        missed: rows.filter((x) => x.status === "Missed").length,
+        completion_pct:
+          Math.round(
+            (1000 * rows.filter((x) => x.status === "Collected").length) /
+              rows.length,
+          ) / 10,
+        late_ready_pct: ready.length
+          ? Math.round(
+              (1000 * ready.filter((x) => x.ready > start).length) /
+                ready.length,
+            ) / 10
+          : null,
+      };
+    },
+  ).sort((a, b) => b.portions - a.portions);
   return {
     money,
     dishes,
     inventory,
     windows,
     orders,
-    reconciliation: [reconciliation],
+    reconciliation: [counts],
     events,
   };
 }

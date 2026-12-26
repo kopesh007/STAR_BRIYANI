@@ -4,10 +4,14 @@ import Storefront from "./storefront";
 import { tx, demo, mode } from "../lib/db";
 import { readMenu } from "../lib/menu";
 export const dynamic = "force-dynamic";
-export default async function Page({searchParams}:{searchParams:Promise<{cards?:string}>}) {
+export default async function Page({
+  searchParams,
+}: {
+  searchParams: Promise<{ cards?: string }>;
+}) {
   const style = (await searchParams).cards;
   if (
-    !process.env.DATABASE_URL ||
+    !process.env.MONGODB_URI ||
     (!demo && !["staging", "live"].includes(mode))
   )
     return (
@@ -32,7 +36,10 @@ export default async function Page({searchParams}:{searchParams:Promise<{cards?:
   return (
     <Storefront
       initial={menu}
-      glassCards={style === "glass" || (style !== "classic" && process.env.PRODUCT_CARDS !== "classic")}
+      glassCards={
+        style === "glass" ||
+        (style !== "classic" && process.env.PRODUCT_CARDS !== "classic")
+      }
       menuPreview={demo && !localDemoHost((await headers()).get("host"))}
       auth={{
         url: process.env.SUPABASE_URL || "",
