@@ -103,10 +103,12 @@ function localCart(key: string): Cart {
 }
 export default function Storefront({
   initial,
+  glassCards,
   menuPreview,
   auth,
 }: {
   initial: Menu;
+  glassCards:boolean;
   menuPreview: boolean;
   auth: Identity;
 }) {
@@ -720,7 +722,7 @@ export default function Storefront({
         track={() => ongoing && receipt(ongoing.id)}
       />
       <div className="menu-section">
-        <main id="menu" className="wrap">
+        <main id="menu" className="wrap" data-cards={glassCards?"glass":"classic"}>
           <div className="menu-head between">
             <div>
               <h2>
@@ -780,7 +782,7 @@ export default function Storefront({
               .filter((f) => !filter || f.category === filter)
               .map((f) => (
                 <article key={f.id} className="card">
-                  <FlutedPhoto f={f} />
+                  {glassCards ? <button className="photo" aria-label={"View details for "+f.name} onClick={()=>detail(f)}><img src={f.photo} alt={f.alt} loading="lazy"/></button> : <FlutedPhoto f={f} />}
                   {saveButton(f)}
                   {(f.special || f.id === 1) && (
                     <div className="tag">

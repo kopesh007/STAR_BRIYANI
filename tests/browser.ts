@@ -47,6 +47,7 @@ async function run() {
     await screens(p, "store");
     await screens(staff, "staff");
     console.log("All viewport widths fit");
+    await p.goto(base + "/?cards=classic");
     const card = p.locator("article").first();
     await card.scrollIntoViewIfNeeded();
     await card.screenshot({ path: dir + "/glass.png" });
@@ -57,6 +58,7 @@ async function run() {
     await p.emulateMedia({ reducedMotion: "reduce" });
     await p.waitForTimeout(400);
     await card.screenshot({ path: dir + "/fallback.png" });
+    await p.goto(base);
     await button(p, "Noodles").click();
     assert.equal(await p.locator("article").count(), 2);
     await button(p, "All").click();

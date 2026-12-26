@@ -4,6 +4,7 @@ import "./style.css";
 import "./mobile.css";
 import "./experience.css";
 import "./glass.css";
+import "./product-glass.css";
 export const metadata: Metadata = {
   title: "Star Biryani · Counter pickup",
   description:
