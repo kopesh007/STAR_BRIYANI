@@ -1,0 +1,55 @@
+{
+  "name": "star-biryani",
+  "private": true,
+  "version": "1.0.0",
+  "scripts": {
+    "dev": "tsx scripts/preview.ts",
+    "dev:configured": "next dev --webpack -H 127.0.0.1",
+    "build": "next build --webpack",
+    "start": "next start -H 127.0.0.1",
+    "check": "tsc --noEmit",
+    "lint": "eslint app lib tests",
+    "test": "tsx --test tests/*.test.ts",
+    "migrate": "tsx scripts/migrate.ts",
+    "worker": "tsx scripts/worker.ts",
+    "preview": "tsx scripts/preview.ts",
+    "e2e": "tsx tests/browser.ts",
+    "experience": "tsx tests/experience.ts",
+    "glass": "tsx tests/glass.ts",
+    "sync": "tsx tests/sync.ts",
+    "backup": "tsx scripts/backup.ts"
+  },
+  "dependencies": {
+    "@date-fns/tz": "^1",
+    "@fontsource-variable/fraunces": "latest",
+    "@fontsource-variable/manrope": "latest",
+    "@supabase/supabase-js": "^2",
+    "date-fns": "^4",
+    "lucide-react": "latest",
+    "mongodb": "8.0.0",
+    "next": "^16.5.3",
+    "pg": "^8",
+    "react": "^19",
+    "react-dom": "^19",
+    "sharp": "0.35.6",
+    "stripe": "latest",
+    "zod": "^4"
+  },
+  "devDependencies": {
+    "@tailwindcss/postcss": "^4",
+    "@types/node": "^24",
+    "@types/pg": "^8",
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "eslint": "^9",
+    "eslint-config-next": "^16.5.3",
+    "playwright-core": "latest",
+    "prettier": "^3",
+    "tailwindcss": "^4",
+    "tsx": "^4",
+    "typescript": "^5.9"
+  },
+  "optionalDependencies": {
+    "@embedded-postgres/windows-x64": "19.0.0-beta.20"
+  }
+}

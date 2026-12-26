@@ -1,0 +1,186 @@
+.desk {
+  padding-block: 25px 92px;
+}
+.desk .staff-header {
+  padding-bottom: 16px;
+  flex-wrap: wrap;
+}
+.desk .staff-header span {
+  margin-left: auto;
+}
+.desk .login {
+  max-width: 450px;
+  margin: 10vh auto;
+}
+.desk h2 {
+  font-size: 36px;
+}
+.desk .tabs {
+  overflow: auto;
+  gap: 6px;
+  background: #f7e8d6;
+  padding: 6px;
+  border-radius: 18px;
+}
+.desk .tabs button {
+  padding: 0 17px;
+  border-radius: 14px;
+  white-space: nowrap;
+  font-size: 15px;
+  flex-shrink: 0;
+}
+.desk .tabs button[aria-pressed="true"] {
+  background: var(--ink);
+  color: white;
+}
+.desk .box,
+.desk .stats > div {
+  border: 1px solid var(--line);
+  background: #fffefa;
+  border-radius: 18px;
+  padding: 20px;
+  min-width: 0;
+}
+.desk .multi {
+  flex-wrap: wrap;
+}
+.desk .stats,
+.desk .fields,
+.desk .tickets {
+  display: grid;
+  gap: 14px;
+  grid-template-columns: repeat(auto-fit, minmax(min(230px, 100%), 1fr));
+}
+.desk .stats {
+  grid-template-columns: repeat(auto-fit, minmax(132px, 1fr));
+}
+.desk .stats > div {
+  padding: 14px;
+}
+.desk .stats h3 {
+  margin-top: 7px;
+}
+.desk .tickets {
+  grid-template-columns: repeat(auto-fill, minmax(min(330px, 100%), 1fr));
+  align-items: start;
+}
+.desk .service-line {
+  padding: 12px 0;
+}
+.desk .service-line:not(:last-child) {
+  border-bottom: 1px solid var(--line);
+}
+.desk .service-line span {
+  font-weight: 800;
+  flex: 1;
+}
+.service-line small {
+  display: block;
+  font-weight: 600;
+}
+.desk .primary,
+.desk .secondary {
+  min-height: 45px;
+  font-size: 15px;
+  padding: 0 17px;
+}
+.desk .scroll {
+  overflow: auto;
+  max-width: 100%;
+}
+.desk fieldset {
+  min-width: 0;
+}
+.desk table {
+  width: 100%;
+  text-align: left;
+  font-size: 14px;
+  white-space: nowrap;
+}
+.desk td,
+.desk th {
+  padding: 13px 16px;
+  border-bottom: 1px solid var(--line);
+}
+.desk th {
+  text-transform: capitalize;
+  background: var(--cream);
+}
+.desk summary {
+  cursor: pointer;
+  padding: 12px;
+  font-weight: 800;
+}
+.desk summary svg {
+  display: inline;
+}
+.desk .desk-title {
+  padding: 10px 0;
+  flex-wrap: wrap;
+}
+.desk .stack,
+.desk .fields,
+.desk .fields label {
+  min-width: 0;
+}
+.desk .fields {
+  align-items: start;
+}
+.desk label {
+  min-width: 0;
+}
+.desk form .row input[type="number"] {
+  width: 110px;
+}
+.desk form .row label {
+  min-height: 55px;
+}
+.desk details .stack button {
+  border: 1px solid var(--line);
+  border-radius: 20px;
+}
+.desk [role="alert"] {
+  position: sticky;
+  top: 8px;
+  z-index: 2;
+}
+@media (max-width: 620px) {
+  .desk .staff-header {
+    font-size: 13px;
+    gap: 6px;
+  }
+  .desk .staff-header .brand {
+    width: 100%;
+    justify-content: flex-start;
+  }
+  .desk .staff-header span {
+    margin-left: 0;
+  }
+  .desk h2 {
+    font-size: 28px;
+  }
+  .desk .box {
+    padding: 14px;
+  }
+  .desk .service-line {
+    font-size: 14px;
+  }
+  .desk .fields {
+    grid-template-columns: 1fr;
+  }
+  .desk .tabs {
+    margin-inline: -6px;
+  }
+  .desk .service-line .secondary {
+    padding: 0 10px;
+  }
+  .desk .stats {
+    gap: 8px;
+  }
+  .desk .desk-title input {
+    max-width: 162px;
+  }
+  .desk .box img {
+    max-width: 22%;
+  }
+}

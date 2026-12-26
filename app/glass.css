@@ -1,0 +1,546 @@
+/* Clear controls over the restaurant's warm palette. Child icons on photos
+   carry the lens so the photograph itself stays sharp. */
+:root {
+  --lens-blur: blur(13px) saturate(158%);
+  --panel-blur: blur(23px) saturate(146%) brightness(1.11);
+  --window-color: rgba(255, 253, 250, 0.54);
+  --pane: rgba(255, 255, 255, 0.21);
+  --raised: rgba(255, 255, 255, 0.58);
+  --rose: rgba(252, 91, 51, 0.15);
+  --selection: rgba(234, 61, 18, 0.25);
+  --green: rgba(100, 194, 140, 0.25);
+  --rim:
+    inset 0 1.4px 1px #fffffff2, inset 1.3px 0.3px 1.3px #ffffffd9,
+    inset -1px -1.5px 1.5px #ffffffad, inset 0 -3px 5px #76432418,
+    inset 0 -1px 6px #fff9, 0 0 0 0.7px #66341421, 0 2px 4px #6835000d,
+    0 6px 15px -6px #66331238;
+}
+/* Each surface defines its own tint and ink. Never apply blur to the text. */
+:root
+  body
+  :is(
+    button,
+    a.primary,
+    a.link,
+    a.menu-link,
+    nav a,
+    .eye,
+    .dish-more,
+    .step,
+    .live:has(button),
+    .desk summary
+  ):not(.plate, .photo, .dish-open, .step button, .live button) {
+  --shine:
+    radial-gradient(
+      ellipse 60% 78% at var(--light-x, 26%) -18%,
+      #fffb,
+      transparent 90%
+    ),
+    linear-gradient(
+      155deg,
+      #ffffff3d 0%,
+      #ffffff15 33%,
+      transparent 55%,
+      #ffffff3d
+    );
+  border: 0;
+  color: var(--ink-glass, var(--ink));
+  background: var(--gloss, var(--shine)), var(--tint, var(--pane));
+  border-radius: 999px;
+  box-shadow: var(--rim);
+  -webkit-backdrop-filter: var(--lens-blur);
+  backdrop-filter: var(--lens-blur);
+  text-decoration: none;
+  transition:
+    scale 0.28s cubic-bezier(0.15, 0.83, 0.24, 1.42),
+    box-shadow 0.25s,
+    color 0.2s,
+    background-color 0.2s,
+    transform 0.2s;
+  -webkit-tap-highlight-color: transparent;
+}
+:root
+  body
+  :where(
+    .primary,
+    .menu-link,
+    .cart,
+    .floating,
+    .drum-nav .circle:last-child,
+    button.link,
+    a.link,
+    .save[aria-pressed="true"]
+  ) {
+  --ink-glass: #991f10;
+  --tint: var(--rose);
+}
+:root
+  body
+  :is(
+    button[aria-pressed="true"]:not(.save, .photo),
+    .tabs button[aria-pressed="true"]
+  ) {
+  --tint: var(--selection);
+  --ink-glass: #851b0e;
+  box-shadow:
+    var(--rim),
+    inset 0 0 0 1.6px #c63f1c82;
+}
+:root body :is(.week button, button.earliest)[aria-pressed="true"] {
+  --tint: var(--green);
+  --ink-glass: #095338;
+  box-shadow:
+    var(--rim),
+    inset 0 0 0 1.6px #0d785e85;
+}
+:root body :is(.eye, .save, .floating) {
+  --tint: var(--raised);
+}
+:root body .save[aria-pressed="true"] {
+  --ink-glass: var(--chili);
+}
+:root
+  body
+  :is(.primary, .menu-link, .cart, .floating, button, nav a):not(
+    .plate,
+    .photo,
+    .dish-open,
+    .step button,
+    .live button
+  ):not(:disabled):active {
+  scale: 0.955;
+  transform: none;
+  transition-duration: 0.1s;
+  box-shadow:
+    inset 0 1px 4px #82301033,
+    inset 0 -1px 2px #fff,
+    0 0 0 1px #fff9;
+}
+@media (hover: hover) {
+  :root
+    body
+    :is(button, nav a, a.primary, .menu-link):not(
+      .plate,
+      .photo,
+      .dish-open,
+      .step button,
+      .live button
+    ):not(:disabled):hover {
+    box-shadow:
+      var(--rim),
+      0 5px 15px #6a3a1521;
+    scale: 1.025;
+  }
+  :root body :is(.primary, .cart, .floating, .menu-link):not(:disabled):hover {
+    transform: none;
+  }
+}
+:root body :is(button, nav a, a.primary, .menu-link):focus-visible {
+  outline: 3px solid #166484;
+  outline-offset: 3px;
+}
+:root body button:disabled {
+  opacity: 0.64;
+}
+/* Capsule sizing and visual hierarchy */
+header nav.row {
+  gap: 10px !important;
+}
+header nav.row :is(button, a),
+.mobile-track {
+  padding-inline: 17px;
+}
+:root body .cart b,
+.menu-link span {
+  background: linear-gradient(155deg, #f44728, #b81909);
+  color: white;
+  border-radius: 50%;
+  box-shadow:
+    inset 0 1.3px 1.4px #fff9,
+    inset 0 -2px 3px #98140691,
+    0 3px 7px #b3292047;
+}
+.menu-link span {
+  width: 37px;
+  height: 37px;
+}
+:root body .menu-link {
+  padding-right: 8px;
+  padding-left: 22px;
+}
+:root body .location {
+  margin-left: 0;
+  padding-inline: 15px;
+  min-height: 42px;
+}
+:root body .dish-title {
+  padding: 6px 16px;
+}
+:root body .hero .live:has(button) {
+  width: fit-content;
+  min-height: 42px;
+  padding: 3px 14px;
+}
+.live button {
+  min-height: 34px;
+  background: none;
+}
+:root body .live button:hover {
+  text-decoration: none;
+  color: #972411;
+}
+:root body .step {
+  padding: 2px;
+  gap: 0;
+  --tint: var(--raised);
+  --ink-glass: #93210f;
+}
+:root body .step .circle {
+  color: inherit;
+  background: transparent;
+}
+.step .circle:not(:disabled):hover {
+  box-shadow: inset 0 0 0 1px #fff;
+  background: #fffcfa85;
+}
+:root body .floating {
+  --tint: rgba(255, 246, 232, 0.84);
+  --ink-glass: #5c2013;
+  box-shadow:
+    var(--rim),
+    0 8px 28px #49200c3d;
+}
+.floating b {
+  color: #a41d0a;
+}
+:root body .description button:has(h3) {
+  padding: 6px 12px;
+  border-radius: 16px;
+}
+.dish-more {
+  padding: 7px 14px;
+}
+:root body .printer-panel button {
+  --ink-glass: var(--ink);
+  --tint: var(--raised);
+  padding: 0 12px;
+}
+.printer-panel button::before {
+  display: none;
+}
+:root body .desk :is(button:not(.primary, .secondary, .circle), summary) {
+  padding-inline: 14px;
+}
+:root body .desk .week button {
+  padding-inline: 8px;
+}
+.desk .tabs {
+  padding: 9px;
+  background: #f2ddc947;
+  border-radius: 28px;
+}
+.desk .tabs button,
+.desk .tabs button[aria-pressed="true"] {
+  border-radius: 999px;
+}
+.desk .planner .publish {
+  background: var(--raised);
+  -webkit-backdrop-filter: var(--panel-blur);
+  backdrop-filter: var(--panel-blur);
+  box-shadow: var(--rim);
+  border-radius: 24px;
+  border: none;
+}
+:root body .desk .login {
+  border: 0;
+  box-shadow: var(--rim);
+  background: var(--pane);
+  border-radius: 28px;
+}
+/* The dialog samples the actual page through a lightly dimmed backdrop. */
+dialog.glass-window {
+  max-width: calc(100vw - 20px);
+  color: #251911;
+  border: 1px solid #ffffffbf;
+  border-radius: 34px;
+  background:
+    radial-gradient(ellipse 80% 110px at 18% 0%, #fffeeabd, transparent),
+    linear-gradient(135deg, #ffffff40, transparent 40%, #ffffff30),
+    var(--window-color);
+  -webkit-backdrop-filter: var(--panel-blur);
+  backdrop-filter: var(--panel-blur);
+  box-shadow:
+    inset 0 2px 1px #ffffffdb,
+    inset 2px 0 2px #fff9,
+    inset -1px -2px 2px #ffffffc9,
+    inset 0 0 16px #fff6,
+    0 20px 80px #35190652,
+    0 2px 5px #3110001a;
+  scrollbar-width: thin;
+  animation: window-arrive 0.36s cubic-bezier(0.22, 0.91, 0.29, 1.16) both;
+}
+dialog.glass-window::backdrop {
+  background: #27170e42;
+  -webkit-backdrop-filter: blur(3px);
+  backdrop-filter: blur(3px);
+  animation: dim-in 0.24s ease-out;
+}
+@keyframes dim-in {
+  from {
+    background: transparent;
+  }
+}
+@keyframes window-arrive {
+  from {
+    opacity: 0;
+    transform: translateY(16px) scale(0.95);
+  }
+}
+.glass-window .sheet {
+  gap: 14px;
+  padding: 24px;
+}
+.glass-window .heading {
+  margin-bottom: 2px;
+}
+.glass-window .heading h2 {
+  font-size: clamp(25px, 6.6vw, 33px);
+}
+.glass-window .sheet :is(.notice, .bill) {
+  background: var(--pane);
+  border: 1px solid #fffa;
+  border-radius: 19px;
+  padding: 14px;
+}
+.glass-window :is(small, .muted, .dish-note) {
+  color: #554137;
+}
+.glass-window :is(input:not([type="checkbox"]), textarea, select) {
+  background: var(--raised);
+  border-radius: 17px;
+  border: 1px solid #7b45082e;
+  box-shadow:
+    inset 0 1px 4px #603d1421,
+    0 1px 1px #fffb;
+}
+.glass-window .date select {
+  padding-inline: 10px;
+}
+.glass-window .hour-switch select {
+  border: 0;
+  padding-inline: 6px;
+}
+.glass-window
+  .sheet
+  :is(button, a.link):not(
+    .circle,
+    .primary,
+    .secondary,
+    .earliest,
+    .printer-panel button
+  ) {
+  padding: 8px 14px;
+}
+.glass-window .sheet .cart-item button[aria-label^="Remove "] {
+  min-width: 44px;
+}
+.glass-window .sheet :is(a.link, button.link) {
+  text-align: left;
+}
+:root body .glass-window :is(.order-line, .earliest, .slot-list button) {
+  border-radius: 20px;
+}
+:root body .glass-window .order-line {
+  padding: 12px 17px;
+}
+.glass-window .slot-list button {
+  min-width: 0;
+}
+.glass-window .cart-item > .between + .between {
+  margin-top: 9px;
+}
+.glass-window .sheet .cart-item {
+  border-color: #72390d2e;
+}
+.glass-window .decision-actions {
+  display: flex;
+  gap: 10px;
+  margin-top: 5px;
+  flex-wrap: wrap;
+}
+.glass-window .decision-actions button {
+  flex: auto;
+  padding-inline: 15px;
+}
+.glass-window:has(.decision-actions) {
+  width: min(92vw, 400px);
+  margin: auto;
+}
+@media (max-width: 900px) {
+  header nav.row :is(button, a) {
+    padding-inline: 11px;
+  }
+  :root body .dish-title {
+    padding: 5px 11px;
+  }
+  :root body .hero .live:has(button) {
+    padding-inline: 10px;
+  }
+}
+@media (max-width: 730px) {
+  :root body .location,
+  .hero .live {
+    margin-inline: auto;
+  }
+  :root body .location {
+    padding-inline: 12px;
+  }
+  :root body .dish-title {
+    font-size: clamp(14px, 4.2vw, 18px);
+    gap: 7px;
+  }
+  .dish-title span {
+    padding-left: 10px;
+  }
+  .hero .dish-nav {
+    gap: 8px;
+  }
+  .hero .art .plate {
+    height: calc(100% - 56px);
+  }
+  :root body .hero .live:has(button) {
+    min-height: 38px;
+    padding: 2px 10px;
+  }
+  .hero .live button.row {
+    min-height: 34px;
+  }
+  :root body .glass-window:not(:has(.decision-actions)) {
+    margin: auto auto max(10px, env(safe-area-inset-bottom));
+    width: min(520px, calc(100% - 20px));
+    max-height: calc(100dvh - 28px - env(safe-area-inset-bottom));
+    border-radius: 30px;
+    animation: sheet-arrive 0.4s cubic-bezier(0.15, 0.8, 0.25, 1.08) both;
+  }
+  @keyframes sheet-arrive {
+    from {
+      opacity: 0.2;
+      transform: translateY(54px) scale(0.98);
+    }
+  }
+  .glass-window .sheet {
+    padding: 18px;
+    gap: 13px;
+  }
+  .glass-window .heading {
+    gap: 8px;
+  }
+  .glass-window .sheet label input {
+    font-size: 16px;
+  }
+  :root body .desk .week button {
+    padding-inline: 5px;
+  }
+  .description h3 {
+    font-size: 19px;
+  }
+}
+@media (max-width: 370px) {
+  .glass-window .sheet {
+    padding: 14px;
+    gap: 11px;
+  }
+  .glass-window .sheet .primary,
+  .glass-window .sheet .secondary {
+    padding-inline: 12px;
+  }
+  .glass-window .heading h2 {
+    font-size: 23px;
+  }
+  .glass-window .sheet .slot-list .secondary {
+    padding-inline: 4px;
+  }
+  .glass-window .sheet .between {
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+  .glass-window .between.earliest {
+    padding: 10px;
+    gap: 6px;
+  }
+  .glass-window .hour-switch {
+    gap: 6px;
+  }
+  .glass-window .hour-switch select {
+    font-size: 17px;
+  }
+  :root body .hero .live:has(button) {
+    padding-inline: 7px;
+    gap: 3px;
+    font-size: 11.5px;
+  }
+  :root body .dish-title {
+    padding-inline: 8px;
+  }
+  .hero .dish-nav {
+    gap: 5px;
+  }
+  .hero .dish-title span {
+    padding-left: 7px;
+  }
+  :root body .location {
+    gap: 4px;
+    font-size: 12px;
+  }
+}
+@supports not (
+  (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))
+) {
+  :root {
+    --window-color: #fff8f0;
+    --rose: #ffe2dc;
+    --green: #d0f3dc;
+    --selection: #ffbdab;
+    --pane: #fff6eb;
+    --raised: #fffdfa;
+  }
+}
+@media (prefers-reduced-transparency: reduce),
+  (prefers-contrast: more),
+  (forced-colors: active) {
+  :root {
+    --panel-blur: none;
+    --lens-blur: none;
+    --window-color: #fff9f2;
+    --gloss: linear-gradient(transparent, transparent);
+    --pane: #fff8f0;
+    --rose: #ffe0d4;
+    --selection: #ffb69b;
+    --green: #b9e6cb;
+    --raised: #fffefa;
+    --rim: inset 0 0 0 1.5px #826f5a;
+  }
+  :root body .floating {
+    --tint: #fff6eb;
+  }
+  dialog.glass-window::backdrop {
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    background: #27170e87;
+  }
+}
+@media (forced-colors: active) {
+  :root body :is(button, a, summary, dialog.glass-window) {
+    outline: 1px solid ButtonText;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root body :is(button, nav a, a.primary, .menu-link):is(:hover, :active) {
+    scale: none;
+    transform: none;
+  }
+  .menu-link:hover svg {
+    transform: none;
+  }
+}

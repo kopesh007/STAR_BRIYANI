@@ -1,0 +1,15 @@
+node_modules/
+.next/
+.local/
+.env*
+!.env.example
+*.tsbuildinfo
+*.log
+next-env.d.ts
+
+
+*.zip
+*.pem
+*.key
+*.dump
+*.bak

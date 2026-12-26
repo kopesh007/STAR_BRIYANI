@@ -1,0 +1,111 @@
+.plan-item {
+  display: grid;
+  grid-template-columns: minmax(200px, 2fr) 1fr 1fr 100px auto;
+  align-items: center;
+  gap: 20px;
+}
+.plan-item small {
+  display: block;
+}
+.plan-left {
+  color: var(--herb);
+  text-align: center;
+}
+.plan-left b {
+  font-size: 24px;
+}
+.planner .option {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  min-height: 44px;
+}
+.plan-item .week {
+  grid-column: 1/-1;
+  gap: 6px;
+}
+.week button {
+  border-radius: 20px;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  min-width: 50px;
+  padding-inline: 11px;
+  font-size: 14px;
+}
+.week button[aria-pressed="true"] {
+  color: white;
+  background: var(--herb);
+}
+.planner .publish {
+  position: sticky;
+  bottom: 0;
+  padding: 16px;
+  background: var(--paper);
+  border-top: 1px solid var(--line);
+  justify-content: end;
+}
+.plan-item input[type="number"] {
+  min-width: 0;
+}
+.plan-item img {
+  height: 52px;
+  object-fit: contain;
+}
+@media (max-width: 1200px) {
+  .plan-item {
+    grid-template-columns: 2fr 1fr 1fr 94px;
+  }
+  .switches {
+    grid-column: 1/-1;
+  }
+}
+@media (max-width: 780px) {
+  .plan-item {
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+  }
+  .plan-item > .row:first-child {
+    grid-column: 1/-1;
+  }
+  .plan-left {
+    grid-column: 1/-1;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .planner .publish {
+    justify-content: center;
+  }
+  .plan-item .switches {
+    gap: 9px;
+  }
+  .plan-item .option {
+    font-size: 13px;
+  }
+  .week button {
+    font-size: 13px;
+    padding: 0 6px;
+    min-width: 45px;
+  }
+}
+@media (min-width: 1100px) {
+  .planner .plan-settings {
+    display: grid;
+    grid-template-columns: auto 1fr auto;
+    gap: 14px 32px;
+    align-items: center;
+  }
+  .plan-settings p,
+  .plan-settings small {
+    grid-column: 1/-1;
+  }
+}
+.week button[aria-pressed="false"] {
+  background: #f5e5d7;
+  color: #83422d;
+  text-decoration: line-through;
+}
+.week button {
+  transition: none;
+}
