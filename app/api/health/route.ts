@@ -1,10 +1,17 @@
 import { hosting } from "../../../lib/hosting";
 import { publicMenu } from "../../../lib/public-menu";
-import { tx } from "../../../lib/db";
+import { accounts, tx, store } from "../../../lib/db";
 import { health } from "../../../lib/health";
 export const dynamic = "force-dynamic";
 export async function GET() {
   try {
+    if (accounts) {
+      await tx(store, false);
+      return Response.json(
+        { ok: true, mode: "hosted", checkout: false },
+        { headers: { "Cache-Control": "no-store" } },
+      );
+    }
     if (hosting.preview) {
       const m = await publicMenu(undefined, true);
       return Response.json(

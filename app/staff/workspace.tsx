@@ -105,7 +105,7 @@ function convert<T extends object>(
     ),
   };
 }
-const config = {
+const allSettings = {
   address: "Pickup address",
   contact: "Contact",
   map: "Map link (https)",
@@ -197,6 +197,11 @@ export default function Workspace({
   demo: boolean;
   auth: Identity;
 }) {
+  const config = auth.accounts
+    ? Object.fromEntries(
+        Object.entries(allSettings).filter(([k]) => k !== "enabled"),
+      )
+    : allSettings;
   const { ask, confirmation } = useQuestion();
   const [data, set] = useState<Staff>(),
     [user, person] = useState<Person | null>(),
@@ -235,13 +240,15 @@ export default function Workspace({
       to((v) => v || next.menu.today);
     }
   }, [date]);
+  const loggedOut = user === null;
   useEffect(() => {
     const update = () => {
       if (!document.hidden) refresh().catch((e) => warn(e.message));
     };
     update();
-    const stop = subscribe(update),
-      timer = setInterval(update, 4000);
+    if (auth.accounts && loggedOut) return;
+    const stop = auth.accounts ? () => {} : subscribe(update),
+      timer = setInterval(update, auth.accounts ? 20000 : 4000);
     window.addEventListener("focus", update);
     window.addEventListener("online", update);
     return () => {
@@ -250,7 +257,7 @@ export default function Workspace({
       window.removeEventListener("focus", update);
       window.removeEventListener("online", update);
     };
-  }, [refresh]);
+  }, [refresh, auth.accounts, loggedOut]);
   async function run(fn: () => Promise<unknown>, msg = "Saved") {
     if (busy) return;
     lock(true);
@@ -293,7 +300,7 @@ export default function Workspace({
       <main className="desk wrap">
         {header}
         <section className="box stack login">
-          <h2>Staff sign-in</h2>
+          <h2>{auth.accounts ? "Admin sign-in" : "Staff sign-in"}</h2>
           {error && <p role="alert">{error}</p>}
           {user === undefined || (user && user.role !== "customer") ? (
             <p>Checking access…</p>
@@ -846,7 +853,12 @@ export default function Workspace({
             }}
           >
             <p>
-              {m.mode} · {demo ? "Simulated payment" : "Stripe Checkout"}
+              {m.mode} ·{" "}
+              {auth.accounts
+                ? "Checkout disabled"
+                : demo
+                  ? "Simulated payment"
+                  : "Stripe Checkout"}
             </p>
             <Fields object={c} fields={config} />
             <details>

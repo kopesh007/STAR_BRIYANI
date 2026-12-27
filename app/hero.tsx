@@ -188,19 +188,21 @@ export function Hero({
             <span
               className={"dot " + (!m.open || m.paused || stale ? "off" : "")}
             />
-            {menuPreview
-              ? m.mode === "sample"
-                ? "Sample menu"
-                : "Browse only"
-              : stale
-                ? "Checking hours"
-                : m.paused
-                  ? "Bookings paused"
-                  : m.open
-                    ? "Open for pickup"
-                    : today
-                      ? "Closed now"
-                      : "Scheduled pickup"}
+            {m.mode === "hosted"
+              ? "Online menu"
+              : menuPreview
+                ? m.mode === "sample"
+                  ? "Sample menu"
+                  : "Browse only"
+                : stale
+                  ? "Checking hours"
+                  : m.paused
+                    ? "Bookings paused"
+                    : m.open
+                      ? "Open for pickup"
+                      : today
+                        ? "Closed now"
+                        : "Scheduled pickup"}
             <i />
             <MapPin size={16} />
             {menuPreview
@@ -211,7 +213,7 @@ export function Hero({
             <ChevronDown size={15} />
           </button>
           <h1 key={idx}>
-            {menuPreview ? "Pick your" : "Book your"}
+            {menuPreview || m.mode === "hosted" ? "Pick your" : "Book your"}
             <br />
             <em className={name.length > 7 ? "smaller" : ""}>
               {name}.
@@ -227,7 +229,7 @@ export function Hero({
             </em>
           </h1>
           <p className="support">
-            {menuPreview
+            {menuPreview || m.mode === "hosted"
               ? "Explore today’s dishes and pickup times at Star Biryani."
               : "Pick a time, pay online and collect at Star Biryani."}
           </p>

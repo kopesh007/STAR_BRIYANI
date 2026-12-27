@@ -12,6 +12,7 @@ import {
   revision,
   one,
   mode,
+  accounts,
   demo,
   store,
   check,
@@ -91,6 +92,7 @@ export async function readMenu(date?: string, admin = false): Promise<Menu> {
     instant(day, c.open, c) <= now &&
     now < instant(day, c.close, c);
   const configured =
+    accounts ||
     demo ||
     hosting.preview ||
     Boolean(

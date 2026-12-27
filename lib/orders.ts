@@ -3,6 +3,7 @@ import { randomInt } from "node:crypto";
 import {
   check,
   invalidate,
+  mode,
   tx,
   one,
   insert,
@@ -50,6 +51,7 @@ const order = z.object({
     .max(30),
 });
 export async function hold(person: Person, input: unknown) {
+  check(mode !== "hosted", "Online payment is disabled.", 403);
   const b = order.parse(input);
   return tx(async () => {
     const prior = await one("attempts", { person: person.id, idem: b.idem });

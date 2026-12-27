@@ -2,7 +2,7 @@ import { hosting } from "../../lib/hosting";
 import Link from "next/link";
 import { headers } from "next/headers";
 import { localDemoHost } from "../../lib/demo-preview";
-import { demo } from "../../lib/db";
+import { accounts, demo } from "../../lib/db";
 import Workspace from "./workspace";
 import "./staff.css";
 export const dynamic = "force-dynamic";
@@ -24,6 +24,8 @@ export default async function StaffPage() {
     <Workspace
       demo={demo}
       auth={{
+        accounts,
+        google: accounts ? process.env.GOOGLE_CLIENT_ID?.trim() : undefined,
         url: process.env.SUPABASE_URL || "",
         key: process.env.SUPABASE_KEY || "",
       }}

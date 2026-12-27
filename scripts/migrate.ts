@@ -3,6 +3,7 @@ import {
   client,
   tx,
   mode,
+  accounts,
   demo,
   put,
   many,
@@ -37,10 +38,10 @@ export async function migrate() {
           name,
         })),
       );
-      await many("dishes", initialDishes(demo));
+      await many("dishes", initialDishes(demo || accounts));
     }
-    if (!demo) return;
-    if (!(await one("profiles", { role: "owner" })))
+    if (!demo && !accounts) return;
+    if (demo && !(await one("profiles", { role: "owner" })))
       await many(
         "profiles",
         ["owner", "guest"].map((x) => ({
@@ -68,6 +69,7 @@ export async function migrate() {
   });
 }
 export const keys: Record<string, string[]> = {
+  credentials: ["person", "?google"],
   installation: ["singleton"],
   stores: ["id"],
   profiles: ["id", "email"],

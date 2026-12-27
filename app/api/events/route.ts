@@ -36,7 +36,8 @@ function listen() {
   });
 }
 export async function GET(request: Request) {
-  if (hosting.preview) return new Response(null, { status: 204 });
+  if (hosting.preview || hosting.mode === "hosted")
+    return new Response(null, { status: 204 });
   const encoder = new TextEncoder();
   let cleanup = () => {};
   const stream = new ReadableStream({

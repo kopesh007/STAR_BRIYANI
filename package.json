@@ -20,17 +20,21 @@
     "sync": "tsx tests/sync.ts",
     "import:postgres": "tsx scripts/import-postgres.ts",
     "readiness": "tsx scripts/readiness.ts",
-    "owner": "tsx scripts/owner.ts"
+    "owner": "tsx scripts/owner.ts",
+    "hosted": "tsx scripts/hosted.ts"
   },
   "dependencies": {
     "@date-fns/tz": "^1",
     "@fontsource-variable/fraunces": "latest",
     "@fontsource-variable/manrope": "latest",
     "@supabase/supabase-js": "^2",
+    "bcryptjs": "3.0.3",
     "date-fns": "^4",
+    "jose": "6.3.1",
     "lucide-react": "latest",
     "mongodb": "8.0.0",
     "next": "^16.5.3",
+    "otpauth": "9.6.0",
     "react": "^19",
     "react-dom": "^19",
     "sharp": "0.35.6",
@@ -46,11 +50,11 @@
     "eslint": "^9",
     "eslint-config-next": "^16.5.3",
     "mongodb-memory-server-core": "^12.1.0",
+    "pg": "^8",
     "playwright-core": "latest",
     "prettier": "^3",
     "tailwindcss": "^4",
     "tsx": "^4",
-    "typescript": "^5.9",
-    "pg": "^8"
+    "typescript": "^5.9"
   }
 }

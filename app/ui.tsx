@@ -6,6 +6,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import AccountForm from "./account-form";
 import Link from "next/link";
 import { X, Minus, Plus, Eye, EyeOff, ChevronLeft } from "lucide-react";
 import { type Food } from "../lib/types";
@@ -17,7 +18,9 @@ export async function api<T = unknown>(
     method: "POST",
     headers: {
       "Content-Type": "application/json",
-      "X-Star-View": location.pathname === "/staff" ? "staff" : "store",
+      "X-Star-View": ["/staff", "/admin"].includes(location.pathname)
+        ? "staff"
+        : "store",
     },
     body: JSON.stringify({ action, data }),
     cache: "no-store",
@@ -299,7 +302,12 @@ export function subscribe(refresh: () => void) {
     events.close();
   };
 }
-export type Identity = { url: string; key: string };
+export type Identity = {
+  url: string;
+  key: string;
+  accounts?: boolean;
+  google?: string;
+};
 export function SignIn({
   demo,
   auth,
@@ -310,6 +318,21 @@ export function SignIn({
   auth: Identity;
   onDone: () => void;
   staff?: boolean;
+}) {
+  if (auth.accounts)
+    return <AccountForm staff={staff} google={auth.google} onDone={onDone} />;
+  return <LegacySignIn demo={demo} auth={auth} onDone={onDone} staff={staff} />;
+}
+function LegacySignIn({
+  demo,
+  auth,
+  onDone,
+  staff,
+}: {
+  demo: boolean;
+  auth: Identity;
+  onDone: () => void;
+  staff: boolean;
 }) {
   const [email, setEmail] = useState(""),
     [code, setCode] = useState(""),

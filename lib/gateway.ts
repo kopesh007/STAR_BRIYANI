@@ -19,7 +19,8 @@ let provider: Stripe | undefined;
 export function stripe() {
   const secret = process.env.STRIPE_SECRET_KEY;
   check(
-    !demo &&
+    mode !== "hosted" &&
+      !demo &&
       secret?.startsWith(live ? "sk_live_" : "sk_test_") &&
       (!live || process.env.LIVE_APPROVED === "yes"),
     "Payment gateway disabled.",

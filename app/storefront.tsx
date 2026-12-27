@@ -278,8 +278,8 @@ export default function Storefront({
       if (!menuPreview) await fetchMe().catch(() => offline(true));
     };
     const off = () => offline(true);
-    const stop = menuPreview ? () => {} : subscribe(refresh),
-      timer = setInterval(refresh, menuPreview ? 30000 : 4000),
+    const stop = menuPreview || auth.accounts ? () => {} : subscribe(refresh),
+      timer = setInterval(refresh, menuPreview || auth.accounts ? 30000 : 4000),
       tick = setInterval(() => now(Date.now() + serverOffset.current), 1000);
     window.addEventListener("online", refresh);
     window.addEventListener("focus", refresh);
@@ -294,7 +294,7 @@ export default function Storefront({
       window.removeEventListener("offline", off);
       document.removeEventListener("visibilitychange", refresh);
     };
-  }, [initial.now, fetchMe, fetchMenu, menuPreview]);
+  }, [initial.now, fetchMe, fetchMenu, menuPreview, auth.accounts]);
   useEffect(() => {
     if (
       !["slots", "review", "ticket"].includes(panel) ||
@@ -834,6 +834,7 @@ export default function Storefront({
           data-preview={menuPreview}
         >
           <Brand />
+          {auth.accounts && <small>Online checkout unavailable</small>}
           {(demo || menuPreview) && (
             <small>
               {menuPreview
@@ -850,8 +851,8 @@ export default function Storefront({
                 <button onClick={() => show("orders")}>
                   <ReceiptText size={17} /> My orders
                 </button>
-                <a href="/staff">
-                  <Store size={17} /> Staff
+                <a href={auth.accounts ? "/admin" : "/staff"}>
+                  <Store size={17} /> {auth.accounts ? "Admin" : "Staff"}
                 </a>
               </>
             )}
@@ -878,9 +879,12 @@ export default function Storefront({
           {panel === "location" && (
             <>
               <h3>Star Biryani</h3>
-              <p>{c.address}</p>
-              <p>{c.instructions}</p>
               <p>
+                {c.address ||
+                  (auth.accounts ? "Pickup details will be posted here." : "")}
+              </p>
+              <p>{c.instructions}</p>
+              <p hidden={auth.accounts && !c.address}>
                 {c.open} – {c.close} · {c.zone}
                 <br />
                 {c.contact}
@@ -972,6 +976,7 @@ export default function Storefront({
                   run(async () => {
                     await saveQueue.current;
                     await api("logout");
+                    localStorage.removeItem("sb:" + user.id);
                     me(guest);
                     basket({});
                     name("");
@@ -1133,11 +1138,13 @@ export default function Storefront({
                   This time is no longer available. Choose another.
                 </p>
               )}
-              {n && menuPreview ? (
+              {n && (menuPreview || auth.accounts) ? (
                 <>
                   <p className="notice">
-                    Menu preview only. Your cart stays on this device. Pickup
-                    times are not reserved.
+                    {auth.accounts
+                      ? "Checkout is currently unavailable."
+                      : "Menu preview only. Your cart stays on this device."}{" "}
+                    Pickup times are not reserved.
                   </p>
                   <button className="primary" onClick={() => show("cart")}>
                     Back to cart

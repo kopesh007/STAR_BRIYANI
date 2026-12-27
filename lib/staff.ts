@@ -14,6 +14,7 @@ import {
   opts,
   one,
   tx,
+  accounts,
   check,
   audit,
   permit,
@@ -306,6 +307,14 @@ export async function manage(p: Person, action: string, raw: unknown) {
         "Use an existing non-owner account.",
       );
       const user = await one("profiles", { email: b.email });
+      if (accounts && b.role !== "customer")
+        check(
+          await one("credentials", {
+            person: user!.id,
+            google: { $type: "string" },
+          }),
+          "Staff promotion requires a verified Google identity.",
+        );
       await put("profiles", { email: b.email }, { $set: { role: b.role } });
       await remove("sessions", { person: user!.id });
     } else throw new Problem("Unknown action.", 400);
@@ -316,7 +325,7 @@ export async function workspace(p: Person, date?: string): Promise<Staff> {
   return tx(async () => {
     const menu = await readMenu(date, true),
       lead = leads.includes(p.role);
-    const status = lead ? await health() : null;
+    const status = lead && !accounts ? await health() : null;
     const rows = await tickets({ day: menu.day }, lead ? "lead" : "staff");
     return {
       menu,

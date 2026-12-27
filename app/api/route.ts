@@ -14,6 +14,7 @@ import {
   limit,
   leads,
   check,
+  accounts,
   demo,
   mode,
   digest,
@@ -104,13 +105,17 @@ async function signIn(input: unknown, session: string) {
 export async function POST(req: NextRequest) {
   try {
     const origin = req.headers.get("origin");
-    const access = hosting.preview
+    const access = accounts
       ? previewOrigin(req.headers.get("host"), origin)
-        ? "menu"
+        ? "hosted"
         : "deny"
-      : demo
-        ? demoAccess(req.headers.get("host"), origin)
-        : null;
+      : hosting.preview
+        ? previewOrigin(req.headers.get("host"), origin)
+          ? "menu"
+          : "deny"
+        : demo
+          ? demoAccess(req.headers.get("host"), origin)
+          : null;
     check(
       (access !== null
         ? access !== "deny"
@@ -139,6 +144,26 @@ export async function POST(req: NextRequest) {
     const cookie = digest(req.cookies.get(session)?.value || "");
     if (action === "menu")
       return reply(await publicMenu(day.optional().parse(data)));
+    if (accounts) {
+      check(
+        !["hold", "resolve", "change"].includes(action),
+        "Online payments are disabled.",
+        403,
+      );
+      if (action === "auth") {
+        await limit("account:" + req.headers.get("x-real-ip"), 18);
+        const identity = z
+          .object({ email: z.string().max(254).optional() })
+          .safeParse(data);
+        if (identity.success && identity.data.email)
+          await limit(
+            "identity:" + identity.data.email.trim().toLowerCase(),
+            10,
+          );
+        const { authenticate } = await import("../../lib/accounts");
+        return await authenticate(data, session, cookie);
+      }
+    }
     if (action === "auth") {
       await limit("signin:" + req.headers.get("x-real-ip"), 25);
       return signIn(data, session).catch((e) => {
@@ -154,12 +179,13 @@ export async function POST(req: NextRequest) {
     const p = await tx(async () => {
       const s = await one("sessions", {
         token: cookie,
+        ...(accounts ? { portal: session } : {}),
         expires: { $gt: now() },
       });
       if (!s) return null;
       return one<Person>("profiles", {
         id: s.person,
-        ...(s.mfa ? {} : { role: "customer" }),
+        ...(accounts ? { role: s.role } : s.mfa ? {} : { role: "customer" }),
       });
     }, false);
     if (action === "me")

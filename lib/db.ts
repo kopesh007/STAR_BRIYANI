@@ -11,6 +11,11 @@ import {
 } from "mongodb";
 import type { Settings, Person } from "./types";
 export const mode = hosting.mode;
+export const accounts =
+  mode === "hosted" &&
+  !hosting.preview &&
+  hosting.database === "star_biryani_hosted" &&
+  !!process.env.STAR_AUTH_KEY?.trim();
 export const demo =
   !hosting.preview &&
   mode === "demo" &&
@@ -28,7 +33,7 @@ export function client() {
     uri &&
       (hosting.preview
         ? /^star_biryani(?:_[a-z0-9_-]+)?$/i.test(hosting.database)
-        : (demo || ["staging", "live"].includes(mode)) &&
+        : (accounts || demo || ["staging", "live"].includes(mode)) &&
           hosting.database === "star_biryani_" + mode),
     "Ordering is not configured",
     503,

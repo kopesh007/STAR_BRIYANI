@@ -15,9 +15,19 @@ Customers can see what’s cooking, reserve portions for a pickup time and colle
 
 Screenshots use demo data. The mobile views use a 390 × 844 touch viewport in Chrome. Windows views use 1440 × 900. Run `npm run screens` against a local preview to capture them again.
 
+## Hosted accounts
+
+The [storefront](https://starbriyani.vercel.app/) supports customer registration, saved dishes, account carts and order history. [Admin sign-in](https://starbriyani.vercel.app/admin) and /staff use a separate staff cookie. The hosted account deployment uses its own MongoDB database, star_biryani_hosted. It never enables simulated users or payments. Online checkout is disabled in this mode.
+
+- Set a production-only STAR_AUTH_KEY secret generated from 32 random bytes encoded as base64url. Back it up privately. Changing the key makes existing passwords and authenticator enrollments unusable. Keep MONGODB_URI private and grant access to star_biryani_hosted. Only Vercel Production uses this opt-in with a non-live configuration.
+- For initial setup in a protected shell, inject the same key and URI, set STAR_MODE=hosted and run `npm run hosted -- --invite`. Only run this for the intended production database. It provisions indexes, six starting products, and example quantities for two days. Review prices, settings and daily menus before advertising. A new invite replaces any unclaimed one and expires in seven days.
+- Use the private file `.local/private/owner-setup.txt` to create the first owner on /admin. Use a different email for customer testing. If desired, add a time-based authenticator during setup. Store its secret safely. The one-time recovery code resets the password and revokes sessions. It does not bypass an authenticator.
+- A password account uses an email as its identifier. This does not verify mailbox ownership. Recovery uses the saved code, without email delivery. To offer Google accounts, configure the exact site origin in Google Identity Services and add the public GOOGLE_CLIENT_ID to Vercel Production. Existing password accounts are never silently merged into Google identities. Grant additional staff roles only to verified Google accounts.
+- Keep the payment-enabled environments described in the deployment guide separate. Hosted accounts do not migrate automatically into staging or live.
+
 ## Vercel menu preview
 
-Import the repository with the Next.js preset. Set only `MONGODB_URI` and `MONGODB_DB` in the Vercel environment and redeploy. Use a dedicated database such as `star_biryani` or the existing `star_biryani_demo`. Leave STAR_MODE and APP_URL unset for this public preview. The server matches the HTTPS origin to the request host and accepts menu reads only. The cart stays in the browser.
+Import the repository with the Next.js preset. Without STAR_AUTH_KEY, set only `MONGODB_URI` and `MONGODB_DB` in the Vercel environment and redeploy. Use a dedicated database such as `star_biryani` or the existing `star_biryani_demo`. Leave STAR_MODE and APP_URL unset for this public preview. The server matches the HTTPS origin to the request host and accepts menu reads only. The cart stays in the browser.
 
 An existing demo with a published day supplies the menu and remaining portions. Otherwise, the preview initializes a single sample catalog in `menu_preview` with example prices, stock and pickup times. If storage is unavailable, the storefront shows a sample menu and /api/health returns 503. No customer accounts, bookings or payments are created. To enable real orders, use the separate [deployment guide](docs/deployment.md).
 

@@ -1,7 +1,7 @@
 import { headers } from "next/headers";
 import { localDemoHost } from "../lib/demo-preview";
 import Storefront from "./storefront";
-import { demo, mode } from "../lib/db";
+import { accounts, demo, mode } from "../lib/db";
 import { publicMenu } from "../lib/public-menu";
 import { hosting } from "../lib/hosting";
 export const dynamic = "force-dynamic";
@@ -14,7 +14,7 @@ export default async function Page({
   if (
     !hosting.preview &&
     (!process.env.MONGODB_URI ||
-      (!demo && !["staging", "live"].includes(mode)) ||
+      (!accounts && !demo && !["staging", "live"].includes(mode)) ||
       hosting.database !== "star_biryani_" + mode)
   )
     return (
@@ -48,6 +48,8 @@ export default async function Page({
         (demo && !localDemoHost((await headers()).get("host")))
       }
       auth={{
+        accounts,
+        google: accounts ? process.env.GOOGLE_CLIENT_ID?.trim() : undefined,
         url: process.env.SUPABASE_URL || "",
         key: process.env.SUPABASE_KEY || "",
       }}
