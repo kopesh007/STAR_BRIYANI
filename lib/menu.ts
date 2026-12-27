@@ -1,3 +1,4 @@
+import { hosting } from "./hosting";
 import { TZDate } from "@date-fns/tz";
 import { format, addDays } from "date-fns";
 import {
@@ -91,6 +92,7 @@ export async function readMenu(date?: string, admin = false): Promise<Menu> {
     now < instant(day, c.close, c);
   const configured =
     demo ||
+    hosting.preview ||
     Boolean(
       c.enabled &&
       healthy() &&

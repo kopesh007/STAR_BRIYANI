@@ -22,7 +22,8 @@ import {
   audit,
 } from "../../lib/db";
 import { demoAccess } from "../../lib/demo-preview";
-import { readMenu } from "../../lib/menu";
+import { publicMenu } from "../../lib/public-menu";
+import { hosting, previewOrigin } from "../../lib/hosting";
 import {
   attempt,
   change,
@@ -103,9 +104,17 @@ async function signIn(input: unknown, session: string) {
 export async function POST(req: NextRequest) {
   try {
     const origin = req.headers.get("origin");
-    const access = demo ? demoAccess(req.headers.get("host"), origin) : null;
+    const access = hosting.preview
+      ? previewOrigin(req.headers.get("host"), origin)
+        ? "menu"
+        : "deny"
+      : demo
+        ? demoAccess(req.headers.get("host"), origin)
+        : null;
     check(
-      (demo ? access !== "deny" : !!origin && origin === process.env.APP_URL) &&
+      (access !== null
+        ? access !== "deny"
+        : !!origin && origin === process.env.APP_URL) &&
         req.headers.get("content-type")?.startsWith("application/json"),
       "Invalid request origin.",
       403,
@@ -129,7 +138,7 @@ export async function POST(req: NextRequest) {
         : "star_session";
     const cookie = digest(req.cookies.get(session)?.value || "");
     if (action === "menu")
-      return reply(await tx(() => readMenu(day.optional().parse(data)), false));
+      return reply(await publicMenu(day.optional().parse(data)));
     if (action === "auth") {
       await limit("signin:" + req.headers.get("x-real-ip"), 25);
       return signIn(data, session).catch((e) => {

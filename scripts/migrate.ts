@@ -12,39 +12,10 @@ import {
   reportError,
 } from "../lib/db";
 import { draft, dayAt, makeSlots, track } from "../lib/menu";
-import type { Settings } from "../lib/types";
+import { initialSettings, initialDishes, sampleStock } from "../lib/seed";
 export async function migrate() {
   await indexes();
-  const settings: Settings = {
-    address: demo ? "Star Biryani, Demo Street, Chennai" : "",
-    map: demo ? "https://maps.google.com/?q=Chennai" : "",
-    contact: demo ? "counter@example.test" : "",
-    instructions: demo ? "Show your pickup code at the counter." : "",
-    zone: "Asia/Kolkata",
-    currency: "INR",
-    locale: "en-IN",
-    open: "00:00",
-    close: "24:00",
-    closures: "",
-    interval: 15,
-    lead: 20,
-    hold: 5,
-    cutoff: 0,
-    max: 10,
-    orders: 8,
-    portions: 24,
-    low: 5,
-    tax: 0,
-    inclusive: true,
-    charge: 0,
-    cancel: demo
-      ? "Cancel before preparation and at least 30 minutes before pickup for a full refund."
-      : "",
-    missed: demo ? "Missed pickups are not automatically refunded." : "",
-    cancelBefore: 30,
-    enabled: demo,
-    retention: 30,
-  };
+  const settings = initialSettings(demo);
   await put(
     "installation",
     { singleton: true, mode },
@@ -59,14 +30,6 @@ export async function migrate() {
       true,
     );
     if (!(await one("dishes"))) {
-      const names = [
-        "Chicken Biryani",
-        "Chicken Fried Rice",
-        "Egg Fried Rice",
-        "Veg Fried Rice",
-        "Chicken Noodles",
-        "Seashell Noodles",
-      ];
       await many(
         "categories",
         ["Biryani", "Fried Rice", "Noodles"].map((name, i) => ({
@@ -74,25 +37,7 @@ export async function migrate() {
           name,
         })),
       );
-      await many(
-        "dishes",
-        names.map((name, i) => ({
-          id: i + 1,
-          name,
-          category: [1, 2, 2, 2, 3, 3][i],
-          sort: i + 1,
-          active: true,
-          price: demo ? [22000, 18000, 15000, 13000, 18000, 16000][i] : 0,
-          prep: 20,
-          photo: "/food/" + (i + 1) + ".webp",
-          alt: name,
-          crop: 50,
-          description: "",
-          ingredients: "",
-          dietary: "",
-          allergens: "",
-        })),
-      );
+      await many("dishes", initialDishes(demo));
     }
     if (!demo) return;
     if (!(await one("profiles", { role: "owner" })))
@@ -114,7 +59,7 @@ export async function migrate() {
       const service = await one("service", { day });
       const offerings = service!.offerings.map((o: { dish: number }) => ({
         ...o,
-        opening: [24, 16, 12, 9, 14, 5][o.dish - 1],
+        opening: sampleStock[o.dish - 1],
       }));
       await put("service", { day }, { $set: { published: true, offerings } });
       await makeSlots(day, c);

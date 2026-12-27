@@ -108,7 +108,7 @@ export default function Storefront({
   auth,
 }: {
   initial: Menu;
-  glassCards:boolean;
+  glassCards: boolean;
   menuPreview: boolean;
   auth: Identity;
 }) {
@@ -278,8 +278,8 @@ export default function Storefront({
       if (!menuPreview) await fetchMe().catch(() => offline(true));
     };
     const off = () => offline(true);
-    const stop = subscribe(refresh),
-      timer = setInterval(refresh, 4000),
+    const stop = menuPreview ? () => {} : subscribe(refresh),
+      timer = setInterval(refresh, menuPreview ? 30000 : 4000),
       tick = setInterval(() => now(Date.now() + serverOffset.current), 1000);
     window.addEventListener("online", refresh);
     window.addEventListener("focus", refresh);
@@ -722,7 +722,11 @@ export default function Storefront({
         track={() => ongoing && receipt(ongoing.id)}
       />
       <div className="menu-section">
-        <main id="menu" className="wrap" data-cards={glassCards?"glass":"classic"}>
+        <main
+          id="menu"
+          className="wrap"
+          data-cards={glassCards ? "glass" : "classic"}
+        >
           <div className="menu-head between">
             <div>
               <h2>
@@ -782,7 +786,17 @@ export default function Storefront({
               .filter((f) => !filter || f.category === filter)
               .map((f) => (
                 <article key={f.id} className="card">
-                  {glassCards ? <button className="photo" aria-label={"View details for "+f.name} onClick={()=>detail(f)}><img src={f.photo} alt={f.alt} loading="lazy"/></button> : <FlutedPhoto f={f} />}
+                  {glassCards ? (
+                    <button
+                      className="photo"
+                      aria-label={"View details for " + f.name}
+                      onClick={() => detail(f)}
+                    >
+                      <img src={f.photo} alt={f.alt} loading="lazy" />
+                    </button>
+                  ) : (
+                    <FlutedPhoto f={f} />
+                  )}
                   {saveButton(f)}
                   {(f.special || f.id === 1) && (
                     <div className="tag">
@@ -820,7 +834,7 @@ export default function Storefront({
           data-preview={menuPreview}
         >
           <Brand />
-          {demo && (
+          {(demo || menuPreview) && (
             <small>
               {menuPreview
                 ? "Menu preview · Checkout unavailable"
@@ -881,7 +895,9 @@ export default function Storefront({
                   Get directions ↗
                 </a>
               )}
-              {demo && <small>Local demo · Sample location and hours</small>}
+              {(demo || menuPreview) && (
+                <small>Sample location and hours</small>
+              )}
               <button className="primary" onClick={() => show("slots")}>
                 View pickup times
               </button>

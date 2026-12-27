@@ -1,3 +1,4 @@
+import { hosting } from "./hosting";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash } from "node:crypto";
 import {
@@ -9,8 +10,9 @@ import {
   type UpdateFilter,
 } from "mongodb";
 import type { Settings, Person } from "./types";
-export const mode = process.env.STAR_MODE || "disabled";
+export const mode = hosting.mode;
 export const demo =
+  !hosting.preview &&
   mode === "demo" &&
   process.env.NODE_ENV !== "production" &&
   process.env.STAR_LOCAL === "loopback";
@@ -21,11 +23,13 @@ const context = new AsyncLocalStorage<{
 }>();
 const cache = globalThis as typeof globalThis & { starMongo?: MongoClient };
 export function client() {
-  const uri = process.env.MONGODB_URI;
+  const uri = process.env.MONGODB_URI?.trim();
   check(
     uri &&
-      (demo || ["staging", "live"].includes(mode)) &&
-      process.env.MONGODB_DB === "star_biryani_" + mode,
+      (hosting.preview
+        ? /^star_biryani(?:_[a-z0-9_-]+)?$/i.test(hosting.database)
+        : (demo || ["staging", "live"].includes(mode)) &&
+          hosting.database === "star_biryani_" + mode),
     "Ordering is not configured",
     503,
   );
@@ -40,7 +44,7 @@ export function client() {
   }));
 }
 export function collection(name: string) {
-  return client().db(process.env.MONGODB_DB).collection(name);
+  return client().db(hosting.database).collection(name);
 }
 export const opts = () => ({ session: context.getStore()?.session });
 export const now = (ms = 0) => new Date(Date.now() + ms).toISOString();
@@ -97,6 +101,11 @@ export function healthy(heartbeat = context.getStore()?.heartbeat) {
 // Writers touch the same document before reading inventory. A concurrent writer
 // gets a write conflict and the driver re-runs the whole operation on a new snapshot.
 export async function tx<T>(fn: () => Promise<T>, write = true): Promise<T> {
+  check(
+    !hosting.preview || (!write && mode === "demo"),
+    "Menu preview only.",
+    403,
+  );
   try {
     return await client().withSession((session) =>
       session.withTransaction(

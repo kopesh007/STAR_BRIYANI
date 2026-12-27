@@ -188,19 +188,23 @@ export function Hero({
             <span
               className={"dot " + (!m.open || m.paused || stale ? "off" : "")}
             />
-            {stale
-              ? "Checking hours"
-              : m.paused
-                ? "Bookings paused"
-                : m.open
-                  ? "Open for pickup"
-                  : today
-                    ? "Closed now"
-                    : "Scheduled pickup"}
+            {menuPreview
+              ? m.mode === "sample"
+                ? "Sample menu"
+                : "Browse only"
+              : stale
+                ? "Checking hours"
+                : m.paused
+                  ? "Bookings paused"
+                  : m.open
+                    ? "Open for pickup"
+                    : today
+                      ? "Closed now"
+                      : "Scheduled pickup"}
             <i />
             <MapPin size={16} />
             {menuPreview
-              ? "Menu preview"
+              ? "Pickup details"
               : m.mode === "demo"
                 ? "Demo store"
                 : "Store details"}

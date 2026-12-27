@@ -1,3 +1,4 @@
+import { hosting } from "../../../lib/hosting";
 import { collection, reportError } from "../../../lib/db";
 export const dynamic = "force-dynamic";
 type Hub = { listening: boolean; streams: Set<() => void> };
@@ -35,6 +36,7 @@ function listen() {
   });
 }
 export async function GET(request: Request) {
+  if (hosting.preview) return new Response(null, { status: 204 });
   const encoder = new TextEncoder();
   let cleanup = () => {};
   const stream = new ReadableStream({

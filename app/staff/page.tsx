@@ -1,3 +1,4 @@
+import { hosting } from "../../lib/hosting";
 import Link from "next/link";
 import { headers } from "next/headers";
 import { localDemoHost } from "../../lib/demo-preview";
@@ -6,7 +7,10 @@ import Workspace from "./workspace";
 import "./staff.css";
 export const dynamic = "force-dynamic";
 export default async function StaffPage() {
-  if (demo && !localDemoHost((await headers()).get("host")))
+  if (
+    hosting.preview ||
+    (demo && !localDemoHost((await headers()).get("host")))
+  )
     return (
       <main className="wrap">
         <h2>Staff workspace</h2>

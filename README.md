@@ -15,6 +15,12 @@ Customers can see what’s cooking, reserve portions for a pickup time and colle
 
 Screenshots use demo data. The mobile views use a 390 × 844 touch viewport in Chrome. Windows views use 1440 × 900. Run `npm run screens` against a local preview to capture them again.
 
+## Vercel menu preview
+
+Import the repository with the Next.js preset. Set only `MONGODB_URI` and `MONGODB_DB` in the Vercel environment and redeploy. Use a dedicated database such as `star_biryani` or the existing `star_biryani_demo`. Leave STAR_MODE and APP_URL unset for this public preview. The server matches the HTTPS origin to the request host and accepts menu reads only. The cart stays in the browser.
+
+An existing demo with a published day supplies the menu and remaining portions. Otherwise, the preview initializes a single sample catalog in `menu_preview` with example prices, stock and pickup times. If storage is unavailable, the storefront shows a sample menu and /api/health returns 503. No customer accounts, bookings or payments are created. To enable real orders, use the separate [deployment guide](docs/deployment.md).
+
 ## Run locally
 
 Use Node.js 24 LTS or newer and a MongoDB replica set with transaction and change stream support. Give the demo user access to the demo database only. A standalone MongoDB server cannot run the booking transactions.
