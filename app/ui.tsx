@@ -9,7 +9,7 @@ import {
 import AccountForm from "./account-form";
 import Link from "next/link";
 import { X, Minus, Plus, Eye, EyeOff, ChevronLeft } from "lucide-react";
-import { type Food } from "../lib/types";
+import { reference, type Food, type Ticket } from "../lib/types";
 export async function api<T = unknown>(
   action: string,
   data?: unknown,
@@ -48,6 +48,18 @@ export function Star({
     >
       <path d="M21.6 3Q24 -2 26.4 3C29 16 32 19 45 21.6Q50 24 45 26.4C32 29 29 32 26.4 45Q24 50 21.6 45C19 32 16 29 3 26.4Q-2 24 3 21.6C16 19 19 16 21.6 3" />
     </svg>
+  );
+}
+export function OrderIdentity({
+  ticket,
+}: {
+  ticket: Pick<Ticket, "pickup" | "id">;
+}) {
+  return (
+    <span className="order-identity">
+      <bdi dir="auto">{ticket.pickup}</bdi>
+      <small>{reference(ticket.id)}</small>
+    </span>
   );
 }
 export function Brand() {

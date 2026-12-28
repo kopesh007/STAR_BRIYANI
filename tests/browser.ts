@@ -128,6 +128,11 @@ async function run() {
     if (date) await staff.getByLabel("Service date").fill(date);
     await button(staff, "Kitchen").click();
     const order = staff.locator(".tickets section").filter({ hasText: ref });
+    assert.equal(
+      await order.locator(".order-identity bdi").innerText(),
+      "Demo pickup",
+    );
+    assert.equal(await order.locator(".order-identity small").innerText(), ref);
     await order.getByText("Start preparing").click();
     await order.getByText("Mark ready").click();
     await order.getByLabel("Pickup code").fill(code);

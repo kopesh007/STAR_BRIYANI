@@ -39,6 +39,7 @@ import {
   api,
   subscribe,
   Brand,
+  OrderIdentity,
   FlutedPhoto,
   Sheet,
   SignIn,
@@ -422,12 +423,12 @@ export default function Storefront({
         key={t.id}
         onClick={() => receipt(t.id)}
       >
-        <span>
-          <b>
-            {reference(t.id)} · {t.refund || t.status || t.outcome}
-          </b>
-          <br />
-          {calendar(t.day)} · {time(t.start, t.snapshot)}
+        <span className="order-overview">
+          <OrderIdentity ticket={t} />
+          <b>{t.refund || t.status || t.outcome}</b>
+          <span>
+            {calendar(t.day)} · {time(t.start, t.snapshot)}
+          </span>
         </span>
         <ChevronRight />
       </button>

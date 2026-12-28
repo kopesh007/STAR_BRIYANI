@@ -9,7 +9,15 @@ import {
 import { useQuestion } from "../glass";
 import { Planner } from "./planner";
 import "./planner.css";
-import { Brand, api, subscribe, SignIn, Sheet, type Identity } from "../ui";
+import {
+  Brand,
+  OrderIdentity,
+  api,
+  subscribe,
+  SignIn,
+  Sheet,
+  type Identity,
+} from "../ui";
 import {
   groups,
   active,
@@ -431,9 +439,7 @@ export default function Workspace({
     return (
       <section className="box stack" key={t.id}>
         <div className="between">
-          <b>
-            {reference(t.id)} · {t.pickup}
-          </b>
+          <OrderIdentity ticket={t} />
           <strong className={auth.accounts ? "booking-state" : ""}>
             {t.status || t.outcome}
           </strong>

@@ -818,7 +818,35 @@ input[type="checkbox"] {
 }
 .order-line {
   text-align: left;
-  line-height: 1.7;
+  line-height: 1.45;
+}
+.order-overview,
+.order-identity {
+  display: grid;
+  min-width: 0;
+  gap: 2px;
+}
+.order-overview {
+  font-size: 15px;
+  font-weight: 600;
+}
+.order-overview .order-identity {
+  margin-bottom: 5px;
+}
+.order-identity bdi {
+  color: #a82312;
+  font-size: 21px;
+  font-weight: 850;
+  line-height: 1.3;
+  overflow-wrap: anywhere;
+}
+.order-identity small {
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.045em;
+}
+.order-line > svg {
+  flex: none;
 }
 .bill {
   gap: 8px;
