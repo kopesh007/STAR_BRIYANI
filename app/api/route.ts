@@ -4,6 +4,7 @@ import { randomBytes } from "node:crypto";
 import { createClient } from "@supabase/supabase-js";
 import {
   tx,
+  revision,
   insert,
   put,
   find,
@@ -37,7 +38,7 @@ import {
 } from "../../lib/orders";
 import { reconcile, simulate, startPayment } from "../../lib/gateway";
 import { manage, move, workspace } from "../../lib/staff";
-import { reports } from "../../lib/reports";
+import { reports, sales } from "../../lib/reports";
 import type { Person } from "../../lib/types";
 const headers = { "Cache-Control": "private, no-store" };
 const reply = (data: unknown) =>
@@ -177,7 +178,9 @@ export async function POST(req: NextRequest) {
         );
       });
     }
+    let version = 0;
     const p = await tx(async () => {
+      version = revision();
       const s = await one("sessions", {
         token: cookie,
         ...(accounts ? { portal: session } : {}),
@@ -189,6 +192,25 @@ export async function POST(req: NextRequest) {
         ...(accounts ? { role: s.role } : s.mfa ? {} : { role: "customer" }),
       });
     }, false);
+    if (accounts && action === "dashboard") {
+      if (!p || p.role === "customer") return reply({ user: null });
+      const { date, stamp } = z
+        .object({ date: day.optional(), stamp: z.string().max(180).optional() })
+        .parse(data);
+      // Recheck the staff session on every poll. Refresh time-dependent labels at least once per minute.
+      const current = [
+        p.id,
+        p.role,
+        date,
+        version,
+        Math.floor(Date.now() / 60000),
+      ].join("/");
+      if (current === stamp) return reply({ unchanged: true });
+      const desk = await workspace(p, date);
+      desk.menu.slots = [];
+      for (const food of desk.menu.foods) food.possible = {};
+      return reply({ user: { id: p.id, role: p.role }, desk, stamp: current });
+    }
     if (action === "me")
       return reply({
         user: p,
@@ -289,7 +311,10 @@ export async function POST(req: NextRequest) {
     } else if (action === "workspace")
       return reply(await workspace(p, day.optional().parse(data)));
     else if (action === "move") await move(p, data);
-    else if (action === "reports") {
+    else if (accounts && action === "sales") {
+      permit(p, ...leads);
+      return reply(await tx(() => sales(data), false));
+    } else if (action === "reports") {
       permit(p, ...leads);
       return reply(await tx(() => reports(data), false));
     } else if (action === "export") {

@@ -8,7 +8,9 @@ Use **Cooking** for dishes on the menu and **Special** to feature a dish. Use **
 
 If you offer 500 biryanis and someone confirms three, 497 remain online. Adding food to a cart does not reserve it. A customer ordering several dishes can only choose a complete pickup slot that works for every dish.
 
-Keep **Kitchen** visible for updates every five seconds. Check the service date and open any other date with a booking notice. Read **To pack** for the quantities needed in each pickup window. Use **Start preparing** and **Mark ready** on each ticket. At pickup, match the booking reference and enter the customer's code under **Verify & collect**. Customers can reopen their code from **My orders**.
+Keep **Kitchen** visible for updates every five seconds. Check the service date and open any other date with a booking notice. The newest booking appears first. Choose **Pickup time** for the earliest pickup first. Each ticket shows its dishes and quantities. Use **Start preparing** and **Mark ready** on each ticket. At pickup, match the booking reference and enter the customer's code under **Verify & collect**. Customers can reopen their code from **My orders**.
+
+Open **Reports** and select **Day**, **Week**, **Month** or **Custom**. Pick a date or move between periods with the arrows. Weeks run Monday to Sunday. Use the refresh button to update the totals after a handoff. Sales count collected portions by pickup date in the shop’s time zone. Awaiting pickup, cancelled and missed portions are listed separately. Dishes are ranked by portions sold, including dishes offered with zero sales. Tied dishes share their ranking. Open **Booking details** for the underlying records or an owner CSV export.
 
 These bookings are unpaid. Cancelling a confirmed booking before preparation restores the online balance. Once preparation has started, only return usable portions through **History**.
 

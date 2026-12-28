@@ -25,32 +25,8 @@ import {
   type Settings,
 } from "../../lib/types";
 import { ClipboardList, Clock3, Minus, Plus, Pause, Play } from "lucide-react";
-type Report = Record<string, Record<string, string | number | null>[]>;
-function Table({ rows }: { rows: Report[string] }) {
-  if (!rows.length) return <p>No records for this period.</p>;
-  return (
-    <div className="scroll">
-      <table>
-        <thead>
-          <tr>
-            {Object.keys(rows[0]).map((k) => (
-              <th key={k}>{k.replaceAll("_", " ")}</th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {rows.map((r, i) => (
-            <tr key={i}>
-              {Object.values(r).map((v, j) => (
-                <td key={j}>{v ?? "—"}</td>
-              ))}
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  );
-}
+import { Table, saveCsv, type Report } from "./tables";
+import { SalesReport } from "./sales";
 function getForm(e: FormEvent<HTMLFormElement>) {
   e.preventDefault();
   return Object.fromEntries(
@@ -164,32 +140,6 @@ function preview(c: Settings) {
     result.push(fmt(n) + "–" + fmt(n + c.interval));
   return result;
 }
-function saveCsv(data: Report) {
-  const esc = (v: unknown) =>
-    '"' +
-    String(v ?? "")
-      .replace(/^[=+@\-\t\r]/, "'$&")
-      .replaceAll('"', '""') +
-    '"';
-  const csv = Object.entries(data)
-    .map(([section, rows]) =>
-      [
-        section,
-        Object.keys(rows[0] || {})
-          .map(esc)
-          .join(","),
-        ...rows.map((r) => Object.values(r).map(esc).join(",")),
-      ].join("\r\n"),
-    )
-    .join("\r\n\r\n");
-  const a = document.createElement("a");
-  a.href = URL.createObjectURL(
-    new Blob(["\ufeff" + csv], { type: "text/csv" }),
-  );
-  a.download = "star-biryani.csv";
-  a.click();
-  URL.revokeObjectURL(a.href);
-}
 export default function Workspace({
   demo,
   auth,
@@ -206,7 +156,7 @@ export default function Workspace({
     : allSettings;
   const { ask, confirmation } = useQuestion();
   const [data, set] = useState<Staff>(),
-    [user, person] = useState<Person | null>(),
+    [user, person] = useState<Pick<Person, "id" | "role"> | null>(),
     [tab, go] = useState("Today"),
     [date, day] = useState(""),
     [error, warn] = useState(""),
@@ -216,6 +166,7 @@ export default function Workspace({
     [dish, focus] = useState(1),
     [kind, choose] = useState("walk"),
     [term, search] = useState(""),
+    [sort, sortBy] = useState("newest"),
     [status, filter] = useState(""),
     [photo, image] = useState(""),
     [report, results] = useState<Report>(),
@@ -225,20 +176,61 @@ export default function Workspace({
     [times, show] = useState<string[]>([]),
     [qty, quantity] = useState(1);
   const [newDay, alertDay] = useState("");
+  const deskOpen = !!data;
+  const tabsRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const strip = tabsRef.current;
+    if (!strip) return;
+    const reveal = () => {
+      const button = strip.querySelector<HTMLButtonElement>(
+        '[aria-pressed="true"]',
+      );
+      if (!button) return;
+      const edge = strip.getBoundingClientRect(),
+        target = button.getBoundingClientRect();
+      if (target.left < edge.left + 5 || target.right > edge.right - 5)
+        strip.scrollLeft +=
+          (target.left + target.right - edge.left - edge.right) / 2;
+    };
+    reveal();
+    const observer = new ResizeObserver(reveal);
+    observer.observe(strip);
+    return () => observer.disconnect();
+  }, [tab, deskOpen]);
+  useEffect(() => {
+    if (done !== "Order updated") return;
+    const timer = setTimeout(() => say(""), 4000);
+    return () => clearTimeout(timer);
+  }, [done]);
+  const stamp = useRef("");
   const lastSeen = useRef<string | null>(null);
   const external = useRef(""),
     version = useRef(0);
   const refresh = useCallback(async () => {
     const current = ++version.current;
-    const profile = await api<Profile>("me");
+    const dashboard = auth.accounts
+      ? await api<{
+          user: Pick<Person, "id" | "role"> | null;
+          desk: Staff;
+          stamp: string;
+          unchanged?: boolean;
+        }>("dashboard", { date: date || undefined, stamp: stamp.current })
+      : undefined;
+    if (dashboard?.unchanged) return;
+    const profile = dashboard ?? (await api<Profile>("me"));
     if (current !== version.current) return;
     person(profile.user);
     if (!profile.user || profile.user.role === "customer") {
+      stamp.current = "";
+      lastSeen.current = null;
+      alertDay("");
       set(undefined);
       return;
     }
-    const next = await api<Staff>("workspace", date || undefined);
+    const next =
+      dashboard?.desk ?? (await api<Staff>("workspace", date || undefined));
     if (current === version.current) {
+      stamp.current = dashboard?.stamp || "";
       const newest = next.upcoming?.reduce(
         (a, b) => (!a || a.latest < b.latest ? b : a),
         undefined as NonNullable<Staff["upcoming"]>[number] | undefined,
@@ -258,7 +250,7 @@ export default function Workspace({
       from((v) => v || next.menu.today);
       to((v) => v || next.menu.today);
     }
-  }, [date]);
+  }, [date, auth.accounts]);
   const loggedOut = user === null;
   useEffect(() => {
     let polling = false;
@@ -375,12 +367,14 @@ export default function Workspace({
         .toLowerCase()
         .includes(term.trim().toLowerCase()),
   );
-  const windows = new Map<string, Ticket[]>();
-  for (const t of matches)
-    windows.set(t.start, [...(windows.get(t.start) || []), t]);
+  if (tab === "Kitchen" && sort === "newest")
+    matches.sort((a, b) =>
+      (b.captured || b.created).localeCompare(a.captured || a.created),
+    );
   function openKitchen(d: string) {
     day(d);
     go("Kitchen");
+    sortBy("newest");
     filter("");
     search("");
     alertDay("");
@@ -400,6 +394,7 @@ export default function Workspace({
     warn("");
   }
   function stage(t: Ticket, action: string, extra: object = {}) {
+    if (newDay === m.day) alertDay("");
     run(() => api("change", { id: t.id, action, ...extra }), "Order updated");
   }
   async function exception(t: Ticket, action: string) {
@@ -452,7 +447,12 @@ export default function Workspace({
               0,
               Math.floor((m.now - Date.parse(t.captured || t.created)) / 60000),
             )}{" "}
-            min ago
+            min ago{" "}
+            {active(t) &&
+              t.status !== "Ready for pickup" &&
+              Date.parse(t.start) <= m.now && (
+                <b className="due-now"> · Due now</b>
+              )}
           </span>
         </div>
         {t.lines.map((l) => (
@@ -550,6 +550,13 @@ export default function Workspace({
       </section>
     );
   }
+  const incomingHere =
+    tab === "Kitchen" &&
+    newDay === m.day &&
+    sort === "newest" &&
+    !term &&
+    !status &&
+    orders.length > 0;
   const feedback = (
     <>
       {error && <p role="alert">{error}</p>}
@@ -577,6 +584,7 @@ export default function Workspace({
       {header}
       {auth.accounts &&
         newDay &&
+        !incomingHere &&
         data.upcoming?.some((d) => d.day === newDay) && (
           <div role="status" className="between box incoming">
             <strong>New booking · {calendar(newDay)}</strong>
@@ -585,7 +593,7 @@ export default function Workspace({
             </button>
           </div>
         )}
-      <div className="tabs row">
+      <div className="tabs row" ref={tabsRef}>
         {tabs.map((t) => (
           <button
             key={t}
@@ -623,7 +631,11 @@ export default function Workspace({
       </div>
       {auth.accounts && ["Today", "Kitchen"].includes(tab) && (
         <div className="row multi">
-          <small>Updates every 5 seconds</small>
+          <small role="status" className={incomingHere ? "live-booking" : ""}>
+            {incomingHere
+              ? "New booking · Newest first"
+              : "Updates every 5 seconds"}
+          </small>
           {data.upcoming
             ?.filter((d) => d.day !== m.day)
             .map((d) => (
@@ -773,7 +785,7 @@ export default function Workspace({
         )}
         {tab === "Kitchen" && (
           <>
-            <div className="fields">
+            <div className="fields kitchen-filters">
               <input
                 aria-label="Find order"
                 placeholder="Name or booking reference"
@@ -787,19 +799,18 @@ export default function Workspace({
               >
                 {["", "Confirmed", "Preparing", "Ready for pickup"].map((v) => (
                   <option value={v} key={v}>
-                    {v || "All active orders"}
+                    {v === "Ready for pickup" ? "Ready" : v || "All active"}
                   </option>
                 ))}
               </select>
-            </div>
-            <div className="row multi">
-              {m.foods
-                .filter((f) => f.due)
-                .map((f) => (
-                  <span className="notice" key={f.id}>
-                    {f.due} × {f.name}
-                  </span>
-                ))}
+              <select
+                aria-label="Kitchen order"
+                value={sort}
+                onChange={(e) => sortBy(e.target.value)}
+              >
+                <option value="newest">Newest first</option>
+                <option value="pickup">Pickup time</option>
+              </select>
             </div>
             {!orders.length && (
               <p className="box">No orders waiting for pickup.</p>
@@ -807,39 +818,9 @@ export default function Workspace({
             {orders.length > 0 && !matches.length && (
               <p>No matching bookings.</p>
             )}
-            {Array.from(windows, ([start, group]) => {
-              const pack = new Map<string, number>();
-              for (const t of group)
-                if (t.status !== "Ready for pickup")
-                  for (const l of t.lines)
-                    pack.set(l.name, (pack.get(l.name) || 0) + l.qty);
-              const late = Date.parse(start) < m.now && pack.size > 0;
-              return (
-                <section key={start} className="stack batch-group">
-                  <header className="packing">
-                    <div className="between multi">
-                      <h3>
-                        {time(start, c)} – {time(group[0].end, c)}
-                      </h3>
-                      <b>
-                        {late ? "Due now · " : ""}
-                        {group.length} {group.length === 1 ? "order" : "orders"}
-                      </b>
-                    </div>
-                    <p>
-                      {pack.size
-                        ? "To pack · " +
-                          Array.from(
-                            pack,
-                            ([name, n]) => n + " × " + name,
-                          ).join(" · ")
-                        : "All packed"}
-                    </p>
-                  </header>
-                  <div className="tickets">{group.map(orderCard)}</div>
-                </section>
-              );
-            })}
+            {matches.length > 0 && (
+              <div className="tickets">{matches.map(orderCard)}</div>
+            )}
           </>
         )}
         {(tab === "Exceptions" || tab === "History") && (
@@ -927,11 +908,21 @@ export default function Workspace({
         )}
         {tab === "Catalog" &&
           m.foods.map((f) => (
-            <div key={f.id} className="box between">
-              <img src={f.photo} alt={f.alt} width="80" />
+            <div key={f.id} className="box catalog-item">
+              <img
+                src={f.photo}
+                alt={f.alt}
+                width="80"
+                height="70"
+                loading="lazy"
+                decoding="async"
+              />
               <b>
-                {f.name} · {money(f.price, c)}
-                {!f.active ? " · Archived" : ""}
+                {f.name}
+                <small>
+                  {money(f.price, c)}
+                  {!f.active ? " · Archived" : ""}
+                </small>
               </b>
               <button className="secondary" onClick={() => edit(f)}>
                 Edit
@@ -1020,7 +1011,15 @@ export default function Workspace({
             <button className="primary">Save settings</button>
           </form>
         )}
-        {tab === "Reports" && (
+        {tab === "Reports" && auth.accounts && (
+          <SalesReport
+            today={m.today}
+            foods={m.foods}
+            owner={owner}
+            zone={c.zone}
+          />
+        )}
+        {tab === "Reports" && !auth.accounts && (
           <>
             <div className="box stack">
               <div className="row multi">
@@ -1078,17 +1077,11 @@ export default function Workspace({
               </div>
             </div>
             <small>
-              {auth.accounts ? (
-                "Online bookings by pickup date · " + c.zone
-              ) : (
-                <>
-                  Store time · {c.zone}. Money uses transaction dates and minor
-                  currency units. Saves use the date saved. Other measures use
-                  service dates. Completion covers non-cancelled bookings. Late
-                  readiness covers those marked ready after the window start,
-                  divided by orders marked ready.
-                </>
-              )}
+              Store time · {c.zone}. Money uses transaction dates and minor
+              currency units. Saves use the date saved. Other measures use
+              service dates. Completion covers non-cancelled bookings. Late
+              readiness covers those marked ready after the window start,
+              divided by orders marked ready.
             </small>
             {report &&
               Object.entries(report).map(([section, rows]) => (

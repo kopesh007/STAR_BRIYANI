@@ -143,6 +143,21 @@ test("Real identities on a separate hosted database", async (t) => {
       const day = (await menu()).days[1];
       const desk = async (): Promise<Staff> =>
         (await request("workspace", day, true, admin)).json();
+      const summary = async () =>
+        (await request("sales", { start: day, end: day }, true, admin)).json();
+      assert.equal(
+        (await request("sales", { start: day, end: day }, false, c2)).status,
+        403,
+      );
+      const dashboard = async (stamp = "") =>
+        (await request("dashboard", { date: day, stamp }, true, admin)).json();
+      const poll = await dashboard();
+      assert.equal(poll.desk.menu.day, day);
+      assert.equal(poll.desk.menu.slots.length, 0);
+      const nextPoll = await dashboard(poll.stamp);
+      // A minute boundary can legitimately refresh the clock.
+      if (!nextPoll.unchanged)
+        assert.equal((await dashboard(nextPoll.stamp)).unchanged, true);
       const update = async (id: string, action: string, extra = {}) =>
         request("change", { id, action, ...extra }, true, admin);
       const initial = (await desk()).menu;
@@ -224,6 +239,15 @@ test("Real identities on a separate hosted database", async (t) => {
       assert.equal(confirmed.status, 200);
       const { id } = await confirmed.json();
       assert.equal((await (await book()).json()).id, id);
+      assert.equal((await dashboard(poll.stamp)).desk.tickets.length, 1);
+      const awaiting = await summary();
+      assert.deepEqual(awaiting[0], {
+        dish: 1,
+        pending: 3,
+        sold: 0,
+        cancelled: 0,
+        missed: 0,
+      });
       const after = await menu(day);
       assert.deepEqual(
         after.foods.slice(0, 2).map((f) => f.left),
@@ -292,6 +316,28 @@ test("Real identities on a separate hosted database", async (t) => {
       const report = await (
         await request("reports", { start: day, end: day }, true, admin)
       ).json();
+      const future = await summary();
+      assert.equal(future.length, 3); // Unbooked dishes scheduled only for tomorrow aren't poor sellers.
+      const todayOnly = await (
+        await request(
+          "sales",
+          { start: initial.today, end: initial.today },
+          true,
+          admin,
+        )
+      ).json();
+      assert.equal(todayOnly.length, 6);
+      assert.ok(todayOnly.every((r: { sold: number }) => r.sold === 0));
+      const ranking = await (
+        await request("sales", { start: initial.today, end: day }, true, admin)
+      ).json();
+      assert.equal(ranking.length, 6);
+      assert.deepEqual(
+        ranking.map((r: { sold: number }) => r.sold),
+        [3, 1, 0, 0, 0, 0],
+      );
+      assert.equal(ranking[2].cancelled, 1);
+      assert.equal(ranking[0].pending, 0);
       assert.equal(report.orders.length, 2);
       assert.equal(report.portions[0].collected, 3);
     },

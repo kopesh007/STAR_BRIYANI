@@ -148,10 +148,29 @@
   .desk .staff-header {
     font-size: 13px;
     gap: 6px;
+    padding-bottom: 0;
+  }
+  .desk .staff-header .secondary {
+    padding-inline: 12px;
+    font-size: 14px;
+  }
+  .desk.wrap.stack {
+    gap: 12px;
+    padding-top: 14px;
+  }
+  .desk .desk-title {
+    padding-block: 2px;
+  }
+  .desk .desk-title label {
+    font-size: 13px;
+    gap: 2px;
+  }
+  .desk .desk-title input {
+    padding-inline: 9px;
   }
   .desk .staff-header .brand {
-    width: 100%;
     justify-content: flex-start;
+    font-size: 19px;
   }
   .desk .staff-header span {
     margin-left: 0;
@@ -185,16 +204,6 @@
   }
 }
 
-.desk .packing {
-  background: #f8e5cd;
-  border-left: 5px solid #dc3e18;
-  border-radius: 16px;
-  padding: 16px 20px;
-}
-.desk .packing p {
-  margin: 6px 0 0;
-  font-weight: 700;
-}
 .desk .incoming {
   background: #ecf7e7;
   color: #204529;
@@ -214,4 +223,97 @@
 .desk .tickets .between {
   flex-wrap: wrap;
   gap: 8px;
+}
+
+.desk .catalog-item {
+  display: grid;
+  grid-template-columns: 80px minmax(0, 1fr) auto;
+  gap: 14px;
+  align-items: center;
+}
+.desk .catalog-item img {
+  width: 100%;
+  max-width: none;
+  object-fit: contain;
+}
+.desk .catalog-item button,
+.desk .booking-state,
+.desk .service-line b {
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.desk .catalog-item b,
+.desk .tickets strong,
+.desk .service-line span {
+  overflow-wrap: break-word;
+  min-width: 0;
+}
+.desk .due-now {
+  color: var(--chili);
+}
+.desk .tickets > section {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 320px;
+}
+@media (max-width: 620px) {
+  .desk .catalog-item {
+    grid-template-columns: 54px minmax(0, 1fr) auto;
+    gap: 10px;
+  }
+  .desk .catalog-item img {
+    height: 54px;
+  }
+  .desk .catalog-item b {
+    font-size: 15px;
+  }
+  .desk .fields.kitchen-filters {
+    grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+    gap: 8px;
+  }
+  .kitchen-filters input {
+    grid-column: 1/-1;
+  }
+  .kitchen-filters select {
+    padding-inline: 6px;
+    font-size: 14px;
+  }
+  .desk .tickets > section {
+    --lens-blur: none;
+  }
+}
+.desk .catalog-item b small {
+  display: block;
+  font-weight: 700;
+  margin-top: 3px;
+}
+.live-booking {
+  color: var(--herb);
+  font-weight: 800;
+}
+.desk .incoming {
+  padding-block: 8px;
+}
+@media (max-width: 370px) {
+  .desk .fields.kitchen-filters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .desk .kitchen-filters select {
+    font-size: 13px;
+    padding-inline: 5px;
+  }
+  .desk .staff-header .brand {
+    font-size: 17px;
+  }
+  .desk .staff-header .secondary {
+    padding-inline: 10px;
+  }
+  .desk .desk-title {
+    gap: 6px;
+  }
+  .desk .desk-title input {
+    max-width: 145px;
+  }
+  .desk .desk-title h2 {
+    font-size: 24px;
+  }
 }

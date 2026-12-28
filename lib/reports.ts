@@ -1,7 +1,8 @@
 import { day } from "./orders";
 import { accounts, collection, find, opts, check, store } from "./db";
 import { reference, type Line } from "./types";
-import { instant } from "./menu";
+import type { DishSales } from "./sales";
+import { dayAt, instant } from "./menu";
 import { z } from "zod";
 import { format } from "date-fns";
 import { TZDate } from "@date-fns/tz";
@@ -14,6 +15,93 @@ function group<T>(rows: T[], key: (r: T) => string) {
     groups.get(k)!.push(r);
   }
   return groups;
+}
+// Return a bounded summary even when the month contains thousands of tickets.
+export async function sales(data: unknown): Promise<DishSales[]> {
+  const { start, end } = z.object({ start: day, end: day }).parse(data);
+  check(start <= end, "Choose a valid range.");
+  const { settings } = await store();
+  const today = dayAt(settings);
+  const activeIds = await collection("dishes").distinct(
+    "id",
+    { active: true },
+    opts(),
+  );
+  const offered = await collection("service")
+    .aggregate<{ _id: number }>(
+      [
+        {
+          $match: {
+            published: true,
+            day: {
+              $gte: start,
+              $lte: end < today ? end : today,
+              $nin: settings.closures.split(/[ ,\n]+/),
+            },
+          },
+        },
+        { $unwind: "$offerings" },
+        {
+          $match: {
+            "offerings.cooking": true,
+            "offerings.dish": { $in: activeIds },
+            "offerings.paused": { $ne: true },
+            $expr: {
+              $gt: [
+                { $ifNull: ["$offerings.online_limit", "$offerings.opening"] },
+                0,
+              ],
+            },
+          },
+        },
+        { $group: { _id: "$offerings.dish" } },
+      ],
+      opts(),
+    )
+    .toArray();
+  const amounts = await collection("attempts")
+    .aggregate<{ _id: { dish: number; status: string }; qty: number }>(
+      [
+        { $match: { day: { $gte: start, $lte: end }, outcome: "unpaid" } },
+        { $project: { id: 1, lines: 1 } },
+        {
+          $lookup: {
+            from: "bookings",
+            localField: "id",
+            foreignField: "attempt",
+            as: "ticket",
+          },
+        },
+        { $unwind: "$ticket" },
+        { $unwind: "$lines" },
+        {
+          $group: {
+            _id: { dish: "$lines.dish", status: "$ticket.status" },
+            qty: { $sum: "$lines.qty" },
+          },
+        },
+      ],
+      opts(),
+    )
+    .toArray();
+  const rows = new Map<number, DishSales>();
+  function row(dish: number) {
+    if (!rows.has(dish))
+      rows.set(dish, { dish, sold: 0, pending: 0, cancelled: 0, missed: 0 });
+    return rows.get(dish)!;
+  }
+  for (const { _id } of offered) row(_id);
+  for (const {
+    _id: { dish, status },
+    qty,
+  } of amounts) {
+    const r = row(dish);
+    if (status === "Collected") r.sold += qty;
+    else if (status === "Cancelled") r.cancelled += qty;
+    else if (status === "Missed") r.missed += qty;
+    else r.pending += qty;
+  }
+  return [...rows.values()].sort((a, b) => b.sold - a.sold || a.dish - b.dish);
 }
 export async function reports(data: unknown) {
   const { start, end, search } = z

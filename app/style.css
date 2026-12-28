@@ -41,6 +41,8 @@ textarea {
 a,
 button {
   cursor: pointer;
+  overflow-wrap: normal;
+  word-break: normal;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -804,6 +806,10 @@ input[type="checkbox"] {
 }
 .sheet > .date select {
   min-height: 44px;
+}
+.cart-item > small {
+  display: block;
+  margin-top: 4px;
 }
 .cart-item,
 .order-line {

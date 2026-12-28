@@ -196,7 +196,10 @@ export async function tickets(
   pipeline.push({
     $sort: view === "owner" ? { created: -1 } : { start: 1, created: 1 },
   });
-  for (const from of ["bookings", "refunds", "payments", "ratings"])
+  const kitchenView = accounts && view !== "owner";
+  for (const from of kitchenView
+    ? ["bookings"]
+    : ["bookings", "refunds", "payments", "ratings"])
     pipeline.push({
       $lookup: { from, localField: "id", foreignField: "attempt", as: from },
     });
@@ -222,7 +225,7 @@ export async function tickets(
     .toArray();
   return rows.map((a) => {
     const b = a.bookings[0],
-      r = a.refunds[0];
+      r = a.refunds?.[0];
     const {
       id,
       day,
@@ -250,7 +253,7 @@ export async function tickets(
       note: b?.note,
       refund: r?.status,
       reason: r?.reason,
-      captured: a.payments[0]?.captured,
+      captured: a.payments?.[0]?.captured,
       ...(view === "owner"
         ? {
             code: ["Confirmed", "Preparing", "Ready for pickup"].includes(
@@ -263,14 +266,14 @@ export async function tickets(
           }
         : {}),
       ...(view === "lead" ? { customer: a.person, issue: a.issue } : {}),
-      snapshot: view === "staff" ? {} : a.snapshot,
+      snapshot: kitchenView || view === "staff" ? {} : a.snapshot,
       total: view === "staff" ? 0 : a.total,
       lines: a.lines.map((l: Line) => ({
         ...l,
         price: view === "staff" ? 0 : l.price,
       })),
       ratings: Object.fromEntries(
-        a.ratings.map((r: { dish: number; stars: number }) => [
+        (a.ratings ?? []).map((r: { dish: number; stars: number }) => [
           r.dish,
           r.stars,
         ]),

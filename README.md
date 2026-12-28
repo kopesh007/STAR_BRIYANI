@@ -29,8 +29,10 @@ The [storefront](https://starbriyani.vercel.app/) supports customer registration
 
 - In **Admin → Daily menu**, select the date and set online parcels and the pickup start and end for each dish. Use **Date range** for recurring days. A midnight end means the end of the service day. The menu requires at least one complete pickup slot inside store hours.
 - The storefront filters pickup times to the overlap for the entire cart. Preparation time, booking cutoff, online quantity and per-slot capacity still apply. Only **Confirm booking** reserves portions. The customer gets a one-time pickup code in **My orders**.
-- Keep **Kitchen** visible. It refreshes every five seconds while open and lists orders by pickup window. The packing summary excludes ready orders. Other active service dates are shown above the queue. Use **Start preparing**, **Mark ready** and **Verify & collect**. The customer can follow progress in My orders.
-- Cancelling before preparation releases portions. If preparation has begun, return only usable portions from History. No payment, refund, walk-in or email jobs are created. The hosted booking report counts quantities by dish and window.
+- Keep **Kitchen** visible. It refreshes every five seconds while open and shows the newest bookings first. Choose **Pickup time** to sort by the earliest pickup. Other active service dates are shown above the queue. Use **Start preparing**, **Mark ready** and **Verify & collect**. The customer can follow progress in My orders.
+- Cancelling before preparation releases portions. If preparation has begun, return only usable portions from History. No payment, refund, walk-in or email jobs are created. Open **Reports** for daily, weekly, monthly or custom rankings. Sales count collected portions. Order details and CSV export are available below the rankings.
+
+[Preview the mobile sales report with sample orders](docs/screens/mobile-sales.png)
 
 ## Vercel menu preview
 

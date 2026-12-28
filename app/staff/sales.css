@@ -1,0 +1,165 @@
+.sales .periods,
+.sales .date-step {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+  align-items: center;
+}
+.sales .date-step {
+  grid-template-columns: 44px minmax(0, 1fr) 44px;
+  gap: 12px;
+}
+.sales .date-step input {
+  text-align: center;
+  min-width: 0;
+  max-width: 100%;
+}
+.sales .range-picker {
+  gap: 12px;
+}
+.sales .periods button {
+  font-size: 14px;
+  white-space: nowrap;
+}
+.sales .sales-total {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+  flex-wrap: wrap;
+  font-weight: 780;
+}
+.sales .sales-total strong {
+  font: 850 44px/1 var(--display);
+  color: var(--herb);
+}
+.sales .sales-counts {
+  display: grid;
+  grid-template-columns: 1.3fr 1fr 0.8fr;
+  gap: 6px;
+  font-size: 13px;
+  line-height: 1.35;
+  overflow-wrap: normal;
+}
+.sales .sales-counts strong {
+  display: block;
+  font-size: 21px;
+}
+.sales .sales-counts > div + div {
+  border-left: 1px solid var(--line);
+  padding-left: 10px;
+}
+.sales .rankings h3 {
+  font-size: 24px;
+}
+.sales .rankings li {
+  display: grid;
+  grid-template-columns: 48px minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+  padding-block: 14px;
+}
+.sales .rankings li:first-child {
+  padding-top: 0;
+}
+.sales .rankings li:last-child {
+  padding-bottom: 0;
+}
+.sales .rankings li + li {
+  border-top: 1px solid var(--line);
+}
+.desk .sales .rankings img {
+  object-fit: contain;
+  max-width: 100%;
+}
+.sales-caption {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  align-items: baseline;
+  font-size: 15px;
+}
+.sales-caption b {
+  overflow-wrap: break-word;
+  min-width: 0;
+}
+.sales-caption strong {
+  font-size: 18px;
+  white-space: nowrap;
+}
+.sales-track {
+  height: 8px;
+  margin-top: 6px;
+  border-radius: 8px;
+  background: #f6e7d7;
+  overflow: hidden;
+}
+.sales-track > div {
+  background: var(--herb);
+  height: 100%;
+  border-radius: inherit;
+}
+.sales-tags {
+  display: flex;
+  gap: 6px 12px;
+  flex-wrap: wrap;
+  align-items: center;
+  margin-top: 8px;
+}
+.sales-tags span {
+  border-radius: 20px;
+  padding: 3px 9px;
+  font-size: 12px;
+  font-weight: 800;
+}
+.top-seller {
+  background: #e5f0d7;
+  color: #274f29;
+}
+.low-seller {
+  background: #ffe6cc;
+  color: #853811;
+}
+.sales details form {
+  margin-top: 16px;
+}
+@media (max-width: 520px) {
+  :root body .desk .sales .periods button:not(.primary, .secondary, .circle) {
+    padding-inline: 0;
+    font-size: 13px;
+  }
+  .sales .periods {
+    gap: 4px;
+    grid-template-columns: 0.8fr 1fr 1.1fr 1.2fr;
+  }
+  .sales .sales-counts {
+    font-size: 12px;
+  }
+  .sales .sales-counts > div + div {
+    padding-left: 6px;
+  }
+  .sales .rankings li {
+    grid-template-columns: 40px minmax(0, 1fr);
+    gap: 10px;
+  }
+  .sales .date-step {
+    gap: 6px;
+  }
+}
+@media (min-width: 900px) {
+  .desk .sales {
+    display: grid;
+    grid-template-columns: minmax(345px, 0.85fr) minmax(0, 1.25fr);
+    align-items: start;
+  }
+  .sales .sales-card {
+    grid-column: 1;
+    grid-row: 2;
+  }
+  .sales .rankings {
+    grid-column: 2;
+    grid-row: 1/4;
+  }
+  .sales details {
+    grid-column: 1/-1;
+  }
+}
