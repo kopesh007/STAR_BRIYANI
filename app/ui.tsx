@@ -14,19 +14,34 @@ export async function api<T = unknown>(
   action: string,
   data?: unknown,
 ): Promise<T> {
-  const r = await fetch("/api", {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      "X-Star-View": ["/staff", "/admin"].includes(location.pathname)
-        ? "staff"
-        : "store",
-    },
-    body: JSON.stringify({ action, data }),
-    cache: "no-store",
-    signal: AbortSignal.timeout(15000),
+  const staff = ["/staff", "/admin"].includes(location.pathname);
+  let r: Response;
+  try {
+    r = await fetch("/api", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Star-View": staff ? "staff" : "store",
+      },
+      body: JSON.stringify({ action, data }),
+      cache: "no-store",
+      signal: AbortSignal.timeout(
+        staff ? (action === "dashboard" ? 25000 : 45000) : 15000,
+      ),
+    });
+  } catch (error) {
+    if (
+      error instanceof Error &&
+      ["TimeoutError", "AbortError"].includes(error.name)
+    )
+      throw new Error(
+        "The server took too long to respond. Check for saved changes before trying again.",
+      );
+    throw new Error("Unable to reach the shop. Check your connection.");
+  }
+  const result = await r.json().catch(() => {
+    throw new Error("The shop is temporarily unavailable. Please try again.");
   });
-  const result = await r.json();
   if (!r.ok) throw new Error(result.error || "Check your connection.");
   return result;
 }

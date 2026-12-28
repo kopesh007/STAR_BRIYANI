@@ -229,7 +229,10 @@ export async function POST(req: NextRequest) {
     if (action === "cart") {
       const cart = z
         .record(
-          z.string().regex(/^[1-6]$/),
+          z
+            .string()
+            .regex(/^[1-9]\d*$/)
+            .refine((value) => Number.isSafeInteger(Number(value))),
           z.object({
             qty: z.int().positive().max(1000),
             price: z.int().nonnegative(),
@@ -237,6 +240,12 @@ export async function POST(req: NextRequest) {
           }),
         )
         .parse(data);
+      const keys = Object.keys(cart).map(Number);
+      if (keys.length)
+        check(
+          (await find("dishes", { id: { $in: keys } })).length === keys.length,
+          "Review unavailable dishes in your cart.",
+        );
       await put("profiles", { id: p.id }, { $set: { cart } });
     } else if (action === "name") {
       await put(
@@ -247,14 +256,15 @@ export async function POST(req: NextRequest) {
     } else if (action === "save") {
       const b = z.object({ id: item, saved: z.boolean() }).parse(data);
       const filter = { person: p.id, dish: b.id };
-      if (b.saved)
+      if (b.saved) {
+        check(await one("dishes", { id: b.id }), "Dish not found.", 404);
         await put(
           "favorites",
           filter,
           { $setOnInsert: { ...filter, created: now() } },
           true,
         );
-      else await remove("favorites", filter);
+      } else await remove("favorites", filter);
     } else if (action === "rating") {
       const b = z
         .object({ id, dish: item, stars: z.int().min(1).max(5) })

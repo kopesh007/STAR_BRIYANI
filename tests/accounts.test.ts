@@ -1,6 +1,7 @@
 import { review, type Menu, type Staff, type Profile } from "../lib/types";
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import { readFileSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 import { NextRequest } from "next/server";
 import { TOTP, Secret } from "otpauth";
@@ -340,6 +341,117 @@ test("Real identities on a separate hosted database", async (t) => {
       assert.equal(ranking[0].pending, 0);
       assert.equal(report.orders.length, 2);
       assert.equal(report.portions[0].collected, 3);
+    },
+  );
+  await t.test(
+    "Staff can add a photographed dish, plan it and take a booking beyond the initial menu",
+    async () => {
+      const menu = async (date?: string): Promise<Menu> =>
+        (await request("menu", date)).json();
+      const day = (await menu()).days[1];
+      const desk = async (): Promise<Staff> =>
+        (await request("workspace", day, true, admin)).json();
+      const photo =
+        "data:image/webp;base64," +
+        readFileSync("public/food/1-small.webp").toString("base64");
+      assert.equal((await request("upload", photo, false, c2)).status, 403);
+      const upload = await request("upload", photo, true, admin);
+      assert.equal(upload.status, 200);
+      const { path } = await upload.json();
+      const draft = {
+        name: "New special",
+        category: 4,
+        sort: 7,
+        prep: 15,
+        price: 18000,
+        photo: path,
+        alt: "New special",
+        description: "",
+        ingredients: "",
+        dietary: "",
+        allergens: "",
+        active: true,
+        crop: 50,
+        requestId: crypto.randomUUID(),
+      };
+      assert.equal((await request("createDish", draft, false, c2)).status, 403);
+      assert.equal(
+        (
+          await request(
+            "createDish",
+            { ...draft, photo: "/api/photo/" + crypto.randomUUID() },
+            true,
+            admin,
+          )
+        ).status,
+        409,
+      );
+      const create = () => request("createDish", draft, true, admin);
+      const added = await create();
+      assert.equal(added.status, 200);
+      const { id } = await added.json();
+      assert.equal(id, 7);
+      assert.equal((await (await create()).json()).id, id);
+      const m = (await desk()).menu;
+      assert.equal(m.foods.length, 7);
+      assert.equal(m.foods.find((f) => f.id === id)?.cooking, false);
+      assert.ok(!(await menu(day)).foods.some((f) => f.id === id));
+      const foods = m.foods.map((f) => ({
+        id: f.id,
+        cooking: true,
+        paused: f.paused,
+        special: f.special,
+        opening: f.id === id ? 5 : f.opening,
+        online_limit: f.id === id ? 5 : (f.online_limit ?? f.opening),
+        pickupFrom: f.pickupFrom,
+        pickupTo: f.pickupTo,
+      }));
+      const plan = (rows: typeof foods) =>
+        request(
+          "daily",
+          {
+            day,
+            foods: rows,
+            copy: false,
+            publish: true,
+            planRevision: m.planRevision,
+          },
+          true,
+          admin,
+        );
+      assert.equal((await plan(foods.slice(0, -1))).status, 409);
+      assert.equal((await plan([...foods.slice(0, -1), foods[0]])).status, 409);
+      assert.equal((await plan(foods)).status, 200);
+      const next = await menu(day),
+        food = next.foods.find((f) => f.id === id)!;
+      assert.equal(food.photo, path);
+      assert.equal(food.left, 5);
+      const line = { dish: id, qty: 2, price: food.price, name: food.name };
+      assert.equal(
+        (await request("cart", { [id]: line }, false, c2)).status,
+        200,
+      );
+      assert.equal(
+        (await request("save", { id, saved: true }, false, c2)).status,
+        200,
+      );
+      const slot = next.slots[50].id;
+      const order = await request(
+        "book",
+        {
+          day,
+          slot,
+          lines: [line],
+          pickup: "Test",
+          idem: crypto.randomUUID(),
+          revision: review(next, [line], slot, "Test"),
+        },
+        false,
+        c2,
+      );
+      assert.equal(order.status, 200);
+      assert.equal((await menu(day)).foods.find((f) => f.id === id)?.left, 3);
+      assert.equal((await desk()).menu.foods.find((f) => f.id === id)?.due, 2);
     },
   );
   assert.equal((await request("logout", {}, true, admin)).status, 200);

@@ -14,7 +14,7 @@ import {
   check,
   audit,
 } from "./db";
-import { tickets } from "./orders";
+import { item, tickets } from "./orders";
 import {
   dayAt,
   draft,
@@ -38,7 +38,7 @@ const planned = z
       .optional(),
     priorLimit: count.nullable().optional(),
     previous: count.optional(),
-    id: z.int().min(1).max(6),
+    id: item,
     opening: count,
     online_limit: count,
     cooking: z.boolean(),
@@ -59,17 +59,21 @@ const input = z.object({
   replace: z.boolean().default(false),
   copy: z.boolean(),
   publish: z.boolean(),
-  foods: z.array(planned).length(6),
+  foods: z.array(planned).min(1),
 });
 // Called inside the booking service's serialized transaction.
 export async function plan(p: Person, c: Settings, raw: unknown) {
   const b = input.parse(raw),
     end = b.through || b.day;
   check(
-    b.day >= dayAt(c) &&
-      end >= b.day &&
-      new Set(b.foods.map((f) => f.id)).size === 6,
+    b.day >= dayAt(c) && end >= b.day,
     "Choose a valid date range starting today or later.",
+  );
+  const dishes = await find("dishes");
+  const ids = new Set(b.foods.map((f) => f.id));
+  check(
+    b.foods.length === dishes.length && dishes.every((d) => ids.has(d.id)),
+    "The catalog has changed. Reload Daily menu to review the current dishes.",
   );
   if (accounts && !b.copy) {
     for (const f of b.foods) {
@@ -120,8 +124,7 @@ export async function plan(p: Person, c: Settings, raw: unknown) {
       skipped: string[] = [];
     const records = [],
       states: import("mongodb").Document[] = [];
-    const dishes = await find("dishes"),
-      { paused } = await store();
+    const { paused } = await store();
     for (let i = 0; i < days; i++) {
       const day = new Date(Date.parse(b.day) + i * 86400000)
         .toISOString()

@@ -766,15 +766,18 @@ export default function Storefront({
               </div>
             </div>
             <div className="filters row">
-              {groups.map((g, i) => (
-                <button
-                  key={g}
-                  aria-pressed={filter === i}
-                  onClick={() => choose(i)}
-                >
-                  {g}
-                </button>
-              ))}
+              {groups.map(
+                (g, i) =>
+                  (i !== 4 || m.foods.some((f) => f.category === i)) && (
+                    <button
+                      key={g}
+                      aria-pressed={filter === i}
+                      onClick={() => choose(i)}
+                    >
+                      {g}
+                    </button>
+                  ),
+              )}
             </div>
           </div>
           {m.blocked && (

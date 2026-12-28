@@ -344,7 +344,7 @@ function Drum({
           {ring.map((f, i) => (
             <article
               key={i}
-              className={"drum-face card tint" + f.id}
+              className={"drum-face card tint" + (((f.id - 1) % 6) + 1)}
               inert={i !== selected}
               aria-label={f.name}
             >
@@ -400,9 +400,15 @@ function Drum({
             {foods[index].name}, {index + 1} of {foods.length}
           </span>
           <div className="drum-dots row" aria-hidden>
-            {foods.map((f, i) => (
-              <span key={f.id} className={i === index ? "current" : ""} />
-            ))}
+            {foods.length > 10 ? (
+              <small>
+                {index + 1} / {foods.length}
+              </small>
+            ) : (
+              foods.map((f, i) => (
+                <span key={f.id} className={i === index ? "current" : ""} />
+              ))
+            )}
           </div>
           <button
             className="circle"

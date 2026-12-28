@@ -25,7 +25,7 @@ import {
 } from "./db";
 import { readMenu, instant, windows, schedule, dayAt, track } from "./menu";
 import { day, id, item, tickets, reason } from "./orders";
-import type { Person, Staff } from "./types";
+import { groups, type Person, type Staff } from "./types";
 const count = z.int().min(0).max(100000),
   positive = z.int().min(1).max(1000),
   clock = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/);
@@ -71,7 +71,7 @@ const dish = z.object({
   id: item,
   name: z.string().trim().min(1).max(80),
   price: z.int().min(1).max(9999999),
-  category: positive.max(3),
+  category: positive.max(groups.length - 1),
   sort: positive,
   active: z.boolean(),
   prep: count.max(360),
@@ -113,7 +113,8 @@ export async function move(p: Person, data: unknown) {
       return;
     }
     const m = await readMenu(b.day, true),
-      f = m.foods.find((x) => x.id === b.dish)!;
+      f = m.foods.find((x) => x.id === b.dish);
+    check(f, "Choose a dish from the catalog.");
     check(
       m.published && (b.kind !== "walk" || b.day === m.today),
       "Publish the service day first. Counter sales use today only.",
@@ -228,6 +229,37 @@ export async function manage(p: Person, action: string, raw: unknown) {
       await refreshDays(dayAt(c));
     } else if (action === "daily") {
       return plan(p, c, raw);
+    } else if (action === "createDish") {
+      const { requestId, ...details } = dish
+        .omit({ id: true })
+        .extend({ requestId: id })
+        .parse(raw);
+      const previous = await one("audit", {
+        actor: p.id,
+        action,
+        "detail.requestId": requestId,
+      });
+      if (previous) {
+        check(
+          JSON.stringify(previous.detail.details) === JSON.stringify(details),
+          "This dish was already saved. Reopen Catalog to edit it.",
+        );
+        return { id: previous.detail.id };
+      }
+      check(
+        details.photo.startsWith("/api/photo/") &&
+          (await collection("uploads").findOne(
+            { id: details.photo.split("/").pop() },
+            { ...opts(), projection: { _id: 1 } },
+          )),
+        "Choose a photo for the new dish.",
+      );
+      // All catalog writes share the transaction lock in tx().
+      const last = await one("dishes", {}, { id: -1 });
+      const newId = item.parse((last?.id ?? 0) + 1);
+      await insert("dishes", { id: newId, ...details });
+      await audit(p, action, { requestId, id: newId, details });
+      return { id: newId };
     } else if (action === "catalog") {
       const d = dish.parse(raw);
       const { id, ...values } = d;
@@ -236,7 +268,8 @@ export async function manage(p: Person, action: string, raw: unknown) {
           await one("uploads", { id: d.photo.split("/").pop() }),
           "Upload the photo first.",
         );
-      await put("dishes", { id }, { $set: values });
+      const edited = await put("dishes", { id }, { $set: values });
+      check(edited.matchedCount, "Dish not found. Refresh the catalog.", 404);
       await audit(p, action, d);
       await refreshDays(dayAt(c));
     } else if (action === "settings") {

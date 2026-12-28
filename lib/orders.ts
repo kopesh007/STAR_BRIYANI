@@ -31,7 +31,7 @@ import {
 } from "./types";
 export const id = z.uuid();
 export const day = z.iso.date();
-export const item = z.int().min(1).max(6);
+export const item = z.int().positive();
 export const reason = z.string().trim().min(3).max(300);
 const order = z.object({
   day,
@@ -49,7 +49,7 @@ const order = z.object({
       }),
     )
     .min(1)
-    .max(30),
+    .max(200),
 });
 export async function hold(person: Person, input: unknown) {
   check(mode !== "hosted", "Online payment is disabled.", 403);

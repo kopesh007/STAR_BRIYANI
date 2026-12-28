@@ -87,7 +87,7 @@ export function Hero({
     foods = m.foods,
     d = foods[index] || foods[0],
     brand = d?.id === 1,
-    idx = (d?.id || 1) - 1;
+    idx = ((d?.id || 1) - 1) % colors.length;
   const [failed, setFailed] = useState(0);
   const timer = useRef(0),
     target = useRef(0);

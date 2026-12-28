@@ -7,6 +7,7 @@ import {
   type FormEvent,
 } from "react";
 import { useQuestion } from "../glass";
+import { DishEditor } from "./dish-editor";
 import { Planner } from "./planner";
 import "./planner.css";
 import {
@@ -19,7 +20,6 @@ import {
   type Identity,
 } from "../ui";
 import {
-  groups,
   active,
   time,
   calendar,
@@ -117,19 +117,6 @@ const allSettings = {
   retention: "Sent notification retention in days",
   enabled: "Enable configured bookings",
 };
-const catalog = {
-  name: "Dish name",
-  sort: "Display order",
-  price: "Price in minor units",
-  prep: "Prep minutes",
-  description: "Description",
-  ingredients: "Ingredients",
-  dietary: "Dietary information",
-  allergens: "Allergens",
-  alt: "Photo alt text",
-  crop: "Crop position (0–100)",
-  active: "Active in catalog",
-};
 function preview(c: Settings) {
   const minutes = (s: string) =>
       Number(s.split(":")[0]) * 60 + Number(s.split(":")[1]),
@@ -176,7 +163,7 @@ export default function Workspace({
     [term, search] = useState(""),
     [sort, sortBy] = useState("newest"),
     [status, filter] = useState(""),
-    [photo, image] = useState(""),
+    [reconnecting, reconnect] = useState(false),
     [report, results] = useState<Report>(),
     [start, from] = useState(""),
     [end, to] = useState(""),
@@ -224,12 +211,18 @@ export default function Workspace({
           unchanged?: boolean;
         }>("dashboard", { date: date || undefined, stamp: stamp.current })
       : undefined;
-    if (dashboard?.unchanged) return;
+    if (current !== version.current) return;
+    if (dashboard?.unchanged) {
+      reconnect(false);
+      return;
+    }
     const profile = dashboard ?? (await api<Profile>("me"));
     if (current !== version.current) return;
+    reconnect(false);
     person(profile.user);
     if (!profile.user || profile.user.role === "customer") {
       stamp.current = "";
+      open("");
       lastSeen.current = null;
       alertDay("");
       set(undefined);
@@ -238,6 +231,7 @@ export default function Workspace({
     const next =
       dashboard?.desk ?? (await api<Staff>("workspace", date || undefined));
     if (current === version.current) {
+      reconnect(false);
       stamp.current = dashboard?.stamp || "";
       const newest = next.upcoming?.reduce(
         (a, b) => (!a || a.latest < b.latest ? b : a),
@@ -261,28 +255,46 @@ export default function Workspace({
   }, [date, auth.accounts]);
   const loggedOut = user === null;
   useEffect(() => {
-    let polling = false;
+    if (auth.accounts && loggedOut) return;
+    let stopped = false,
+      polling = false,
+      failures = 0;
+    let timer: number | undefined;
     const update = async () => {
-      if (document.hidden || polling) return;
+      if (stopped || polling || document.hidden) return;
+      window.clearTimeout(timer);
       polling = true;
+      const attempt = version.current + 1;
       try {
         await refresh();
-      } catch (e) {
-        warn((e as Error).message);
+        failures = 0;
+      } catch {
+        if (!stopped && attempt === version.current) {
+          failures++;
+          reconnect(true);
+        }
       } finally {
         polling = false;
+        if (!stopped && !document.hidden)
+          timer = window.setTimeout(
+            update,
+            failures
+              ? Math.min(30000, 2000 * 2 ** (failures - 1))
+              : auth.accounts
+                ? 5000
+                : 4000,
+          );
       }
     };
-    update();
-    if (auth.accounts && loggedOut) return;
-    const stop = auth.accounts ? () => {} : subscribe(update),
-      timer = setInterval(update, auth.accounts ? 5000 : 4000);
+    void update();
+    const stop = auth.accounts ? () => {} : subscribe(update);
     window.addEventListener("focus", update);
     window.addEventListener("online", update);
     document.addEventListener("visibilitychange", update);
     return () => {
+      stopped = true;
       stop();
-      clearInterval(timer);
+      window.clearTimeout(timer);
       window.removeEventListener("focus", update);
       window.removeEventListener("online", update);
       document.removeEventListener("visibilitychange", update);
@@ -295,9 +307,14 @@ export default function Workspace({
     say("");
     try {
       const result = await fn();
-      await refresh();
       open("");
       say(typeof result === "string" ? result : msg);
+      // A slow dashboard read must not look like a failed write or repeat it.
+      try {
+        await refresh();
+      } catch {
+        reconnect(true);
+      }
     } catch (e) {
       warn((e as Error).message);
     } finally {
@@ -333,13 +350,23 @@ export default function Workspace({
           <h2>{auth.accounts ? "Admin sign-in" : "Staff sign-in"}</h2>
           {error && <p role="alert">{error}</p>}
           {user === undefined || (user && user.role !== "customer") ? (
-            <p>Checking access…</p>
+            <p role="status">
+              {reconnecting ? "Reconnecting to the shop…" : "Checking access…"}
+            </p>
           ) : user ? (
             <p>
               Sign out of your customer account to open the staff workspace.
             </p>
           ) : (
-            <SignIn auth={auth} demo={demo} staff onDone={refresh} />
+            <SignIn
+              auth={auth}
+              demo={demo}
+              staff
+              onDone={() => {
+                if (auth.accounts) person(undefined);
+                else void refresh().catch(() => reconnect(true));
+              }}
+            />
           )}
         </section>
       </main>
@@ -398,7 +425,7 @@ export default function Workspace({
   function edit(f: Food) {
     open("catalog");
     focus(f.id);
-    image(f.photo);
+    say("");
     warn("");
   }
   function stage(t: Ticket, action: string, extra: object = {}) {
@@ -654,6 +681,12 @@ export default function Workspace({
               </button>
             ))}
         </div>
+      )}
+      {reconnecting && (
+        <p className="notice" role="status">
+          Reconnecting… Orders and stock may be out of date. Retrying
+          automatically.
+        </p>
       )}
       {!sheet && feedback}
       <fieldset disabled={busy || (!!date && date !== m.day)} className="stack">
@@ -911,6 +944,20 @@ export default function Workspace({
             data={data}
             run={run}
           />
+        )}
+        {tab === "Catalog" && (
+          <button
+            type="button"
+            className="primary add-dish"
+            onClick={() => {
+              warn("");
+              say("");
+              open("newDish");
+            }}
+          >
+            <Plus size={18} />
+            Add dish
+          </button>
         )}
         {tab === "Catalog" &&
           m.foods.map((f) => (
@@ -1176,64 +1223,20 @@ export default function Workspace({
           </form>
         </Sheet>
       )}
-      {sheet === "catalog" && (
-        <Sheet title="Edit dish" onClose={() => open("")}>
+      {(sheet === "catalog" || sheet === "newDish") && (
+        <Sheet
+          title={sheet === "catalog" ? "Edit dish" : "Add dish"}
+          onClose={() => {
+            if (!busy) open("");
+          }}
+        >
           {feedback}
-          <form
-            className="stack"
-            onSubmit={(e) => {
-              const v = getForm(e);
-              run(() =>
-                api("catalog", {
-                  ...convert(selected, v, catalog),
-                  photo,
-                  category: +v.category,
-                }),
-              );
-            }}
-          >
-            <img className="full" src={photo} alt={selected.alt} />
-            <label>
-              Replace photo
-              <input
-                type="file"
-                accept="image/webp,image/jpeg,image/png"
-                onChange={(e) => {
-                  const file = e.target.files?.[0];
-                  if (!file) return;
-                  const reader = new FileReader();
-                  reader.onload = async () => {
-                    lock(true);
-                    try {
-                      image(
-                        (await api<{ path: string }>("upload", reader.result))
-                          .path,
-                      );
-                    } catch (e) {
-                      warn((e as Error).message);
-                    } finally {
-                      lock(false);
-                    }
-                  };
-                  reader.readAsDataURL(file);
-                }}
-              />
-            </label>
-            <label>
-              Category
-              <select name="category" defaultValue={selected.category}>
-                {groups.slice(1).map((v, i) => (
-                  <option value={i + 1} key={v}>
-                    {v}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <Fields fields={catalog} object={selected} />
-            <button className="primary" disabled={busy}>
-              Save dish
-            </button>
-          </form>
+          <DishEditor
+            dish={sheet === "catalog" ? selected : undefined}
+            menu={m}
+            busy={busy}
+            run={run}
+          />
         </Sheet>
       )}
     </main>

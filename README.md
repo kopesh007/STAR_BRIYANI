@@ -27,6 +27,8 @@ The [storefront](https://starbriyani.vercel.app/) supports customer registration
 
 ### Running online pickup
 
+Owners and managers can add photographed dishes in **Catalog → Add dish**. Enter prices in the selected currency, such as 140 for ₹140. Enable **Cooking** and set portions in **Daily menu** to publish a new item on an existing date. See the [staff guide](docs/staff.md).
+
 - In **Admin → Daily menu**, select the date and set online parcels and the pickup start and end for each dish. Use **Date range** for recurring days. A midnight end means the end of the service day. The menu requires at least one complete pickup slot inside store hours.
 - The storefront filters pickup times to the overlap for the entire cart. Preparation time, booking cutoff, online quantity and per-slot capacity still apply. Only **Confirm booking** reserves portions. The customer gets a one-time pickup code in **My orders**.
 - Keep **Kitchen** visible. It refreshes every five seconds while open and shows the newest bookings first. Choose **Pickup time** to sort by the earliest pickup. Other active service dates are shown above the queue. Use **Start preparing**, **Mark ready** and **Verify & collect**. The customer can follow progress in My orders.

@@ -20,7 +20,6 @@ function PlanForm({ data, run, onReload }: Props & { onReload: () => void }) {
     [from, start] = useState(m.day),
     [through, until] = useState(m.day);
   const [baseRevision, saved] = useState(m.planRevision ?? 0);
-  const stale = online && !range && (m.planRevision ?? 0) > baseRevision;
   const [rows, set] = useState(() =>
     m.foods.map((f) => {
       const opening = f.opening + f.batch + f.correction;
@@ -39,6 +38,9 @@ function PlanForm({ data, run, onReload }: Props & { onReload: () => void }) {
       };
     }),
   );
+  const stale =
+    rows.length !== m.foods.length ||
+    (online && !range && (m.planRevision ?? 0) > baseRevision);
   const [replace, override] = useState(false);
   const [report, feedback] = useState("");
   const numDays = Math.max(

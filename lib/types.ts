@@ -1,4 +1,4 @@
-export const groups = ["All", "Biryani", "Fried Rice", "Noodles"];
+export const groups = ["All", "Biryani", "Fried Rice", "Noodles", "Other"];
 export type Settings = {
   address: string;
   map: string;

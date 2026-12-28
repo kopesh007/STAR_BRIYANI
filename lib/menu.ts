@@ -54,16 +54,16 @@ export async function draft(day: string, copy = false) {
   const prior = copy
     ? await one("service", { day: { $lt: day } }, { day: -1 })
     : null;
-  const offerings = Array.from({ length: 6 }, (_, i) => {
-    const dish = i + 1,
-      old = prior?.offerings.find((o: { dish: number }) => o.dish === dish);
+  const dishes = await find("dishes", {}, { id: 1 });
+  const offerings = dishes.map(({ id: dish }) => {
+    const old = prior?.offerings.find((o: { dish: number }) => o.dish === dish);
     return {
       dish,
       opening: 0,
       online_limit: null,
       pickupFrom: old?.pickupFrom,
       pickupTo: old?.pickupTo,
-      cooking: old?.cooking ?? true,
+      cooking: old?.cooking ?? !prior,
       special: old?.special ?? false,
       paused: false,
     };
@@ -152,7 +152,7 @@ export async function readMenu(date?: string, admin = false): Promise<Menu> {
       pickupTo: o?.pickupTo || c.close,
       opening: o?.opening ?? 0,
       online_limit: o?.online_limit ?? null,
-      cooking: o?.cooking ?? true,
+      cooking: o?.cooking ?? !service,
       special: o?.special ?? false,
       paused: o?.paused ?? false,
       batch: 0,
