@@ -14,7 +14,16 @@ import {
   check,
   audit,
 } from "./db";
-import { dayAt, draft, makeSlots, readMenu, windows, track } from "./menu";
+import { tickets } from "./orders";
+import {
+  dayAt,
+  draft,
+  instant,
+  makeSlots,
+  readMenu,
+  windows,
+  track,
+} from "./menu";
 import type { Settings, Person } from "./types";
 const count = z.int().min(0).max(100000);
 const planned = z
@@ -44,6 +53,7 @@ const planned = z
     message: "Online parcels cannot exceed total prepared.",
   });
 const input = z.object({
+  planRevision: z.int().nonnegative().optional(),
   day: z.iso.date(),
   through: z.iso.date().optional(),
   replace: z.boolean().default(false),
@@ -159,7 +169,13 @@ export async function plan(p: Person, c: Settings, raw: unknown) {
       records.push({
         replaceOne: {
           filter: { day },
-          replacement: { day, published: true, offerings, slots },
+          replacement: {
+            day,
+            published: true,
+            offerings,
+            slots,
+            planRevision: revision(),
+          },
           upsert: true,
         },
       });
@@ -183,9 +199,30 @@ export async function plan(p: Person, c: Settings, raw: unknown) {
     };
   }
   const existing = await one("service", { day: b.day });
+  if (accounts)
+    check(
+      b.planRevision === (existing?.planRevision ?? 0),
+      "This daily menu has changed. Reopen Daily menu to review the latest version.",
+    );
   check(!existing || !b.copy, "Copy into an empty date.");
   await draft(b.day, b.copy);
   const before = await readMenu(b.day, true);
+  if (accounts && !b.copy && before.foods.some((f) => f.due > 0)) {
+    const active = await tickets({ day: b.day }, "staff");
+    for (const t of active) {
+      for (const line of t.lines) {
+        const food = b.foods.find((f) => f.id === line.dish)!;
+        check(
+          food.cooking &&
+            instant(b.day, food.pickupFrom || c.open, c) <=
+              Date.parse(t.start) &&
+            instant(b.day, food.pickupTo || c.close, c) >= Date.parse(t.end),
+          line.name +
+            " has an active booking. Keep its pickup window and use Paused to stop new bookings.",
+        );
+      }
+    }
+  }
   const offerings = [];
   if (!b.copy)
     for (const f of b.foods) {
@@ -240,7 +277,11 @@ export async function plan(p: Person, c: Settings, raw: unknown) {
         online_limit: f.online_limit,
       });
     }
-  if (!b.copy) await put("service", { day: b.day }, { $set: { offerings } });
+  await put(
+    "service",
+    { day: b.day },
+    { $set: { planRevision: revision(), ...(!b.copy ? { offerings } : {}) } },
+  );
   if (b.publish && !existing?.published && !b.copy) {
     check(!closed.has(b.day), "This is an exceptional closure.");
     await makeSlots(b.day, c);
@@ -249,6 +290,7 @@ export async function plan(p: Person, c: Settings, raw: unknown) {
   await audit(p, "daily", b);
   await track(b.day);
   return {
+    planRevision: revision(),
     message: b.copy
       ? "Copied the previous menu. Set new quantities."
       : b.publish

@@ -23,7 +23,7 @@ import {
   store,
   Problem,
 } from "./db";
-import { readMenu, instant, windows, dayAt, track } from "./menu";
+import { readMenu, instant, windows, schedule, dayAt, track } from "./menu";
 import { day, id, item, tickets, reason } from "./orders";
 import type { Person, Staff } from "./types";
 const count = z.int().min(0).max(100000),
@@ -242,19 +242,20 @@ export async function manage(p: Person, action: string, raw: unknown) {
     } else if (action === "settings") {
       permit(p, "owner");
       const s = settings.parse(raw);
-      check(
-        s.open < s.close &&
-          s.closures
-            .split(/[ ,\n]+/)
-            .filter(Boolean)
-            .every((x) => day.safeParse(x).success),
-        "Check your hours and closure dates.",
-      );
       try {
         new Intl.DateTimeFormat(s.locale, { timeZone: s.zone });
       } catch {
         throw new Problem("Check time zone and locale.");
       }
+      check(
+        s.open < s.close &&
+          schedule(dayAt(s), { ...s, closures: "" }).length > 0 &&
+          s.closures
+            .split(/[ ,\n]+/)
+            .filter(Boolean)
+            .every((x) => day.safeParse(x).success),
+        "Check your closure dates and allow at least one full pickup slot inside store hours.",
+      );
       const scheduleChanged = (
         [
           "zone",
@@ -286,7 +287,9 @@ export async function manage(p: Person, action: string, raw: unknown) {
             days.map((day) => ({
               updateOne: {
                 filter: { day },
-                update: { $set: { slots: windows(day, s) } },
+                update: {
+                  $set: { slots: windows(day, s), planRevision: revision() },
+                },
               },
             })),
             opts(),

@@ -145,7 +145,25 @@ test("Real identities on a separate hosted database", async (t) => {
         (await request("workspace", day, true, admin)).json();
       const update = async (id: string, action: string, extra = {}) =>
         request("change", { id, action, ...extra }, true, admin);
-      const foods = (await desk()).menu.foods.map((f) => ({
+      const initial = (await desk()).menu;
+      assert.equal(
+        (
+          await request(
+            "settings",
+            {
+              ...initial.settings,
+              open: "12:00",
+              close: "12:05",
+              interval: 15,
+            },
+            true,
+            admin,
+          )
+        ).status,
+        409,
+      );
+      let planRevision = initial.planRevision;
+      const foods = initial.foods.map((f) => ({
         id: f.id,
         opening: 500,
         online_limit: f.id === 3 ? 1 : 500,
@@ -158,14 +176,23 @@ test("Real identities on a separate hosted database", async (t) => {
       const save = () =>
         request(
           "daily",
-          { day, foods, copy: false, publish: true },
+          { day, foods, copy: false, publish: true, planRevision },
           true,
           admin,
         );
       foods[0].pickupTo = "11:00";
       assert.equal((await save()).status, 409);
       foods[0].pickupTo = "13:00";
-      assert.equal((await save()).status, 200);
+      const saved = await save();
+      assert.equal(saved.status, 200);
+      foods[0].special = true;
+      const stale = await save();
+      assert.equal(stale.status, 409);
+      assert.match((await stale.json()).error, /menu has changed/);
+      const current = (await desk()).menu;
+      assert.equal(current.foods[0].special, false);
+      planRevision = (await saved.json()).planRevision;
+      assert.equal(planRevision, current.planRevision);
       assert.equal((await request("move", {}, true, admin)).status, 403);
       const m = await menu(day);
       function payload(index: number, ids = [1, 2]) {
@@ -202,7 +229,19 @@ test("Real identities on a separate hosted database", async (t) => {
         after.foods.slice(0, 2).map((f) => f.left),
         [497, 499],
       );
+      foods[0].pickupFrom = "12:45";
+      const invalid = await save();
+      assert.equal(invalid.status, 409);
+      assert.match((await invalid.json()).error, /active booking/);
+      foods[0].pickupFrom = "12:00";
+      foods[0].cooking = false;
+      assert.equal((await save()).status, 409);
+      foods[0].cooking = true;
+      foods[0].paused = true;
+      assert.equal((await save()).status, 200);
       const ws = await desk();
+      assert.equal(ws.menu.foods[0].paused, true);
+      assert.equal(ws.menu.foods[0].pickupFrom, "12:00");
       assert.equal(ws.tickets[0].outcome, "unpaid");
       assert.equal(ws.tickets[0].status, "Confirmed");
       assert.equal(ws.tickets[0].code, undefined);

@@ -8,13 +8,19 @@ type Props = {
   data: Staff;
   run: (fn: () => Promise<unknown>, msg?: string) => void;
 };
-export function Planner({ data, run }: Props) {
+export function Planner(props: Props) {
+  const [reset, reload] = useState(0);
+  return <PlanForm key={reset} {...props} onReload={() => reload(reset + 1)} />;
+}
+function PlanForm({ data, run, onReload }: Props & { onReload: () => void }) {
   const { ask, confirmation } = useQuestion();
   const m = data.menu,
     online = m.mode === "hosted";
   const [range, toggle] = useState(false),
     [from, start] = useState(m.day),
     [through, until] = useState(m.day);
+  const [baseRevision, saved] = useState(m.planRevision ?? 0);
+  const stale = online && !range && (m.planRevision ?? 0) > baseRevision;
   const [rows, set] = useState(() =>
     m.foods.map((f) => {
       const opening = f.opening + f.batch + f.correction;
@@ -41,6 +47,7 @@ export function Planner({ data, run }: Props) {
   );
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (stale) return;
     const action = (
       (event.nativeEvent as SubmitEvent).submitter as HTMLButtonElement
     )?.value;
@@ -62,6 +69,7 @@ export function Planner({ data, run }: Props) {
     )
       return;
     const payload = {
+      planRevision: baseRevision,
       day: range ? from : m.day,
       through: range ? through : undefined,
       foods: online
@@ -73,10 +81,12 @@ export function Planner({ data, run }: Props) {
     };
     run(
       async () => {
-        const r = await api<{ message: string; skipped?: string[] }>(
-          "daily",
-          payload,
-        );
+        const r = await api<{
+          message: string;
+          skipped?: string[];
+          planRevision?: number;
+        }>("daily", payload);
+        if (r.planRevision !== undefined) saved(r.planRevision);
         if (!range)
           set((items) =>
             items.map((f) => ({
@@ -327,7 +337,18 @@ export function Planner({ data, run }: Props) {
         );
       })}
       <div className="row multi publish">
-        {!range && !m.published && (
+        {stale && (
+          <>
+            <span role="alert">
+              This menu changed. Reload to discard your edits and see the latest
+              version.
+            </span>
+            <button type="button" className="secondary" onClick={onReload}>
+              Reload menu
+            </button>
+          </>
+        )}
+        {!stale && !range && !m.published && (
           <>
             <button className="secondary" value="draft">
               Save draft
@@ -339,7 +360,7 @@ export function Planner({ data, run }: Props) {
             )}
           </>
         )}
-        <button className="primary" value="publish">
+        <button disabled={stale} className="primary" value="publish">
           {range
             ? "Publish date range"
             : m.published

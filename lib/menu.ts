@@ -310,6 +310,7 @@ export async function readMenu(date?: string, admin = false): Promise<Menu> {
   }
   return {
     ...base,
+    ...(admin && accounts ? { planRevision: service?.planRevision ?? 0 } : {}),
     foods: foods.filter((f) => admin || (f.active && f.cooking)),
     slots: admin
       ? slots

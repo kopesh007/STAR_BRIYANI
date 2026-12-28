@@ -4,6 +4,8 @@
 
 Open [Admin](https://starbriyani.vercel.app/admin) and select **Daily menu**. Enter only the number of parcels available online for each dish. Set **Pickup from** and **Pickup until**, then publish or update the menu. For repeat days, choose **Date range** and select the weekdays for each dish.
 
+Use **Cooking** for dishes on the menu and **Special** to feature a dish. Use **Paused** to stop new orders while keeping existing bookings. Active bookings must still fit the dish’s pickup window. If another staff member edits the same day, **Reload menu** discards your unsaved changes and loads the latest version. Review the new quantities and times before reapplying your edits.
+
 If you offer 500 biryanis and someone confirms three, 497 remain online. Adding food to a cart does not reserve it. A customer ordering several dishes can only choose a complete pickup slot that works for every dish.
 
 Keep **Kitchen** visible for updates every five seconds. Check the service date and open any other date with a booking notice. Read **To pack** for the quantities needed in each pickup window. Use **Start preparing** and **Mark ready** on each ticket. At pickup, match the booking reference and enter the customer's code under **Verify & collect**. Customers can reopen their code from **My orders**.

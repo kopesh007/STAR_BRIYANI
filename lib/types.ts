@@ -73,6 +73,7 @@ export type Slot = {
   portions: number;
 };
 export type Menu = {
+  planRevision?: number;
   today: string;
   day: string;
   days: string[];
