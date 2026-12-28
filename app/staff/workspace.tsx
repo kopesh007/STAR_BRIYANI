@@ -199,7 +199,9 @@ export default function Workspace({
 }) {
   const config = auth.accounts
     ? Object.fromEntries(
-        Object.entries(allSettings).filter(([k]) => k !== "enabled"),
+        Object.entries(allSettings).filter(
+          ([k]) => !["enabled", "hold", "retention"].includes(k),
+        ),
       )
     : allSettings;
   const { ask, confirmation } = useQuestion();
@@ -222,6 +224,8 @@ export default function Workspace({
     [customer, find] = useState(""),
     [times, show] = useState<string[]>([]),
     [qty, quantity] = useState(1);
+  const [newDay, alertDay] = useState("");
+  const lastSeen = useRef<string | null>(null);
   const external = useRef(""),
     version = useRef(0);
   const refresh = useCallback(async () => {
@@ -235,6 +239,21 @@ export default function Workspace({
     }
     const next = await api<Staff>("workspace", date || undefined);
     if (current === version.current) {
+      const newest = next.upcoming?.reduce(
+        (a, b) => (!a || a.latest < b.latest ? b : a),
+        undefined as NonNullable<Staff["upcoming"]>[number] | undefined,
+      );
+      if (
+        newest &&
+        lastSeen.current !== null &&
+        newest.latest > lastSeen.current
+      )
+        alertDay(newest.day);
+      if (
+        lastSeen.current === null ||
+        (newest && newest.latest > lastSeen.current)
+      )
+        lastSeen.current = newest?.latest || "";
       set(next);
       from((v) => v || next.menu.today);
       to((v) => v || next.menu.today);
@@ -242,20 +261,31 @@ export default function Workspace({
   }, [date]);
   const loggedOut = user === null;
   useEffect(() => {
-    const update = () => {
-      if (!document.hidden) refresh().catch((e) => warn(e.message));
+    let polling = false;
+    const update = async () => {
+      if (document.hidden || polling) return;
+      polling = true;
+      try {
+        await refresh();
+      } catch (e) {
+        warn((e as Error).message);
+      } finally {
+        polling = false;
+      }
     };
     update();
     if (auth.accounts && loggedOut) return;
     const stop = auth.accounts ? () => {} : subscribe(update),
-      timer = setInterval(update, auth.accounts ? 20000 : 4000);
+      timer = setInterval(update, auth.accounts ? 5000 : 4000);
     window.addEventListener("focus", update);
     window.addEventListener("online", update);
+    document.addEventListener("visibilitychange", update);
     return () => {
       stop();
       clearInterval(timer);
       window.removeEventListener("focus", update);
       window.removeEventListener("online", update);
+      document.removeEventListener("visibilitychange", update);
     };
   }, [refresh, auth.accounts, loggedOut]);
   async function run(fn: () => Promise<unknown>, msg = "Saved") {
@@ -323,14 +353,38 @@ export default function Workspace({
   const tabs = [
     "Today",
     "Kitchen",
-    ...(counter ? ["Inventory"] : []),
-    ...(lead ? ["Daily menu", "Catalog", "Exceptions", "Reports"] : []),
+    ...(counter && !auth.accounts ? ["Inventory"] : []),
+    ...(lead
+      ? [
+          "Daily menu",
+          "Catalog",
+          auth.accounts ? "History" : "Exceptions",
+          "Reports",
+        ]
+      : []),
     ...(owner ? ["Settings", "People"] : []),
   ];
   const orders = data.tickets.filter(active),
     issues = data.tickets.filter((t) => !active(t) || t.issue),
     selected = m.foods.find((f) => f.id === dish)!,
     walk = kind === "walk";
+  const matches = orders.filter(
+    (t) =>
+      (!status || status === t.status) &&
+      (t.pickup + " " + reference(t.id))
+        .toLowerCase()
+        .includes(term.trim().toLowerCase()),
+  );
+  const windows = new Map<string, Ticket[]>();
+  for (const t of matches)
+    windows.set(t.start, [...(windows.get(t.start) || []), t]);
+  function openKitchen(d: string) {
+    day(d);
+    go("Kitchen");
+    filter("");
+    search("");
+    alertDay("");
+  }
   function move(f: Food, k: string) {
     open("movement");
     focus(f.id);
@@ -365,7 +419,13 @@ export default function Workspace({
           " for " +
           reference(t.id) +
           "?" +
-          (action === "Cancelled" ? " A full refund will be requested." : ""),
+          (action === "Cancelled"
+            ? t.outcome === "unpaid"
+              ? t.status === "Confirmed"
+                ? " The portions will be available again."
+                : " Return portions separately if still usable."
+              : " A full refund will be requested."
+            : ""),
         action: "Confirm",
       }))
     )
@@ -379,7 +439,9 @@ export default function Workspace({
           <b>
             {reference(t.id)} · {t.pickup}
           </b>
-          <strong>{t.status || t.outcome}</strong>
+          <strong className={auth.accounts ? "booking-state" : ""}>
+            {t.status || t.outcome}
+          </strong>
         </div>
         <div>
           <h3>
@@ -399,7 +461,13 @@ export default function Workspace({
           </strong>
         ))}
         {t.note && <p>{t.note}</p>}
-        {lead && (
+        {auth.accounts && (
+          <small>
+            Unpaid · No online payment
+            {lead ? " · " + money(t.total, { ...c, currency: t.currency }) : ""}
+          </small>
+        )}
+        {lead && !auth.accounts && (
           <small>
             {money(t.total, { ...c, currency: t.currency })} · {t.outcome}{" "}
             {t.refund ? " · Refund " + t.refund : ""} {t.reason}
@@ -447,7 +515,9 @@ export default function Workspace({
                     Send delay update
                   </button>
                   <button onClick={() => exception(t, "Cancelled")}>
-                    Cancel & refund
+                    {t.outcome === "unpaid"
+                      ? "Cancel booking"
+                      : "Cancel & refund"}
                   </button>
                   <button onClick={() => exception(t, "Missed")}>
                     Mark missed
@@ -464,11 +534,13 @@ export default function Workspace({
                   Return all usable portions
                 </button>
               )}
-              {["Missed", "Collected"].includes(t.status) && !t.refund && (
-                <button onClick={() => exception(t, "Refund")}>
-                  Request full refund
-                </button>
-              )}
+              {!auth.accounts &&
+                ["Missed", "Collected"].includes(t.status) &&
+                !t.refund && (
+                  <button onClick={() => exception(t, "Refund")}>
+                    Request full refund
+                  </button>
+                )}
               <small>
                 {t.customer} · {t.id}
               </small>
@@ -503,6 +575,16 @@ export default function Workspace({
     <main className="desk wrap stack">
       {confirmation}
       {header}
+      {auth.accounts &&
+        newDay &&
+        data.upcoming?.some((d) => d.day === newDay) && (
+          <div role="status" className="between box incoming">
+            <strong>New booking · {calendar(newDay)}</strong>
+            <button className="secondary" onClick={() => openKitchen(newDay)}>
+              View order
+            </button>
+          </div>
+        )}
       <div className="tabs row">
         {tabs.map((t) => (
           <button
@@ -517,6 +599,9 @@ export default function Workspace({
             }}
           >
             {t}
+            {auth.accounts && t === "Kitchen" && orders.length > 0
+              ? " · " + orders.length
+              : ""}
           </button>
         ))}
       </div>
@@ -536,12 +621,33 @@ export default function Workspace({
           </label>
         )}
       </div>
+      {auth.accounts && ["Today", "Kitchen"].includes(tab) && (
+        <div className="row multi">
+          <small>Updates every 5 seconds</small>
+          {data.upcoming
+            ?.filter((d) => d.day !== m.day)
+            .map((d) => (
+              <button
+                className="secondary"
+                key={d.day}
+                onClick={() => openKitchen(d.day)}
+              >
+                {calendar(d.day)} · {d.count} active
+              </button>
+            ))}
+        </div>
+      )}
       {!sheet && feedback}
       <fieldset disabled={busy || (!!date && date !== m.day)} className="stack">
         {tab === "Today" && (
           <>
             <div className="row multi">
-              {counter && (
+              {auth.accounts && lead && (
+                <button className="primary" onClick={() => go("Daily menu")}>
+                  Set online portions
+                </button>
+              )}
+              {counter && !auth.accounts && (
                 <button
                   className="primary"
                   disabled={!m.published || m.day !== m.today}
@@ -594,7 +700,7 @@ export default function Workspace({
                   "Sold out",
                   m.foods.filter((f) => !f.left && f.cooking).length,
                 ],
-                ...(lead
+                ...(lead && !auth.accounts
                   ? [
                       [
                         "Pending payments",
@@ -616,21 +722,35 @@ export default function Workspace({
                 </div>
               ))}
             </section>
-            <h3>Portions due</h3>
+            {auth.accounts && orders.length > 0 && (
+              <button className="primary" onClick={() => openKitchen(m.day)}>
+                <ClipboardList /> {orders.length} active · Open kitchen queue
+              </button>
+            )}
+            <h3>{auth.accounts ? "Online portions" : "Portions due"}</h3>
             <div className="box">
               {m.foods.map((f) => (
                 <div className="between service-line" key={f.id}>
                   <span>
                     {f.name}
                     <small>
-                      {(f.message || f.left + " online left") +
-                        " · " +
-                        f.available +
-                        " free in kitchen"}
+                      {auth.accounts
+                        ? f.paid +
+                          " booked · " +
+                          f.left +
+                          " left · " +
+                          f.pickupFrom +
+                          " – " +
+                          f.pickupTo +
+                          (f.message ? " · " + f.message : "")
+                        : (f.message || f.left + " online left") +
+                          " · " +
+                          f.available +
+                          " free in kitchen"}
                     </small>
                   </span>
                   <b>{f.due} due</b>
-                  {counter && (
+                  {counter && !auth.accounts && (
                     <button
                       className="secondary"
                       disabled={
@@ -644,9 +764,11 @@ export default function Workspace({
                 </div>
               ))}
             </div>
-            <button className="secondary" onClick={() => go("Kitchen")}>
-              <ClipboardList /> View kitchen queue
-            </button>
+            {(!auth.accounts || !orders.length) && (
+              <button className="secondary" onClick={() => openKitchen(m.day)}>
+                <ClipboardList /> View kitchen queue
+              </button>
+            )}
           </>
         )}
         {tab === "Kitchen" && (
@@ -680,26 +802,54 @@ export default function Workspace({
                 ))}
             </div>
             {!orders.length && (
-              <p className="box">No paid orders waiting for pickup.</p>
+              <p className="box">No orders waiting for pickup.</p>
             )}
-            <div className="tickets">
-              {orders
-                .filter(
-                  (t) =>
-                    (!status || status === t.status) &&
-                    (t.pickup + reference(t.id))
-                      .toLowerCase()
-                      .includes(term.toLowerCase()),
-                )
-                .map(orderCard)}
-            </div>
+            {orders.length > 0 && !matches.length && (
+              <p>No matching bookings.</p>
+            )}
+            {Array.from(windows, ([start, group]) => {
+              const pack = new Map<string, number>();
+              for (const t of group)
+                if (t.status !== "Ready for pickup")
+                  for (const l of t.lines)
+                    pack.set(l.name, (pack.get(l.name) || 0) + l.qty);
+              const late = Date.parse(start) < m.now && pack.size > 0;
+              return (
+                <section key={start} className="stack batch-group">
+                  <header className="packing">
+                    <div className="between multi">
+                      <h3>
+                        {time(start, c)} – {time(group[0].end, c)}
+                      </h3>
+                      <b>
+                        {late ? "Due now · " : ""}
+                        {group.length} {group.length === 1 ? "order" : "orders"}
+                      </b>
+                    </div>
+                    <p>
+                      {pack.size
+                        ? "To pack · " +
+                          Array.from(
+                            pack,
+                            ([name, n]) => n + " × " + name,
+                          ).join(" · ")
+                        : "All packed"}
+                    </p>
+                  </header>
+                  <div className="tickets">{group.map(orderCard)}</div>
+                </section>
+              );
+            })}
           </>
         )}
-        {tab === "Exceptions" && (
+        {(tab === "Exceptions" || tab === "History") && (
           <>
             <p>
-              Payment and refund history · {data.alerts} system alerts across
-              all dates
+              {auth.accounts
+                ? "Collected, cancelled and missed bookings"
+                : "Payment and refund history · " +
+                  data.alerts +
+                  " system alerts across all dates"}
             </p>
             {!issues.length && <p>No exceptions or closed orders.</p>}
             <div className="tickets">{issues.map(orderCard)}</div>
@@ -855,7 +1005,7 @@ export default function Workspace({
             <p>
               {m.mode} ·{" "}
               {auth.accounts
-                ? "Checkout disabled"
+                ? "Bookings without payment"
                 : demo
                   ? "Simulated payment"
                   : "Stripe Checkout"}
@@ -928,11 +1078,17 @@ export default function Workspace({
               </div>
             </div>
             <small>
-              Store time · {c.zone}. Money uses transaction dates and minor
-              currency units. Saves use the date saved. Other measures use
-              service dates. Completion covers non-cancelled bookings. Late
-              readiness covers those marked ready after the window start,
-              divided by orders marked ready.
+              {auth.accounts ? (
+                "Online bookings by pickup date · " + c.zone
+              ) : (
+                <>
+                  Store time · {c.zone}. Money uses transaction dates and minor
+                  currency units. Saves use the date saved. Other measures use
+                  service dates. Completion covers non-cancelled bookings. Late
+                  readiness covers those marked ready after the window start,
+                  divided by orders marked ready.
+                </>
+              )}
             </small>
             {report &&
               Object.entries(report).map(([section, rows]) => (

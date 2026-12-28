@@ -55,6 +55,7 @@ test("MongoDB booking and stock contract", async (t) => {
     const r = await (
       await import("../lib/reports")
     ).reports({ start: date, end: date });
+    assert.ok(r.money && r.dishes);
     assert.equal(r.money.length, 0);
     assert.equal(r.dishes[0].rating, "No ratings yet");
   });
@@ -203,6 +204,7 @@ test("MongoDB booking and stock contract", async (t) => {
         start: (await readMenu()).today,
         end: date,
       });
+      assert.ok(result.dishes && result.inventory && result.reconciliation && result.money);
       const d = result.dishes.find((x) => x.name === "Chicken Biryani")!;
       assert.equal(+String(d.portions), 2);
       assert.equal(String(d.saves), "1");

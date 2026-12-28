@@ -10,7 +10,8 @@ type Props = {
 };
 export function Planner({ data, run }: Props) {
   const { ask, confirmation } = useQuestion();
-  const m = data.menu;
+  const m = data.menu,
+    online = m.mode === "hosted";
   const [range, toggle] = useState(false),
     [from, start] = useState(m.day),
     [through, until] = useState(m.day);
@@ -19,6 +20,8 @@ export function Planner({ data, run }: Props) {
       const opening = f.opening + f.batch + f.correction;
       return {
         id: f.id,
+        pickupFrom: f.pickupFrom || m.settings.open,
+        pickupTo: f.pickupTo || m.settings.close,
         opening,
         online_limit: f.online_limit ?? opening,
         cooking: f.cooking,
@@ -61,7 +64,9 @@ export function Planner({ data, run }: Props) {
     const payload = {
       day: range ? from : m.day,
       through: range ? through : undefined,
-      foods: rows,
+      foods: online
+        ? rows.map((r) => ({ ...r, opening: r.online_limit }))
+        : rows,
       copy: action === "copy",
       publish: action === "publish",
       replace,
@@ -76,7 +81,7 @@ export function Planner({ data, run }: Props) {
           set((items) =>
             items.map((f) => ({
               ...f,
-              previous: f.opening,
+              previous: online ? f.online_limit : f.opening,
               priorLimit: f.online_limit,
             })),
           );
@@ -156,9 +161,16 @@ export function Planner({ data, run }: Props) {
             </label>
             <small>
               Set portions per day. Turn off weekdays for each dish below. Dates
-              with checkouts, stock movements or closures stay unchanged.
+              with bookings or closures stay unchanged.
             </small>
           </>
+        ) : online ? (
+          <p>
+            Enter the daily online quantity for each dish. Confirmed bookings
+            reduce the balance automatically. Choose pickup hours within{" "}
+            {m.settings.open} – {m.settings.close} ({m.settings.zone}). Each
+            slot lasts {m.settings.interval} minutes.
+          </p>
         ) : (
           <p>
             Set how many you prepared and how many can be booked online. New
@@ -177,11 +189,19 @@ export function Planner({ data, run }: Props) {
           );
         const available = Math.max(
           0,
-          Math.min(r.online_limit, r.opening - (range ? 0 : f.waste + f.walk)) -
-            used,
+          (online
+            ? r.online_limit
+            : Math.min(
+                r.online_limit,
+                r.opening - (range ? 0 : f.waste + f.walk),
+              )) - used,
         );
         return (
-          <section className="box plan-item" key={r.id} aria-label={f.name}>
+          <section
+            className={"box plan-item" + (online ? " online-item" : "")}
+            key={r.id}
+            aria-label={f.name}
+          >
             <div className="row">
               <img src={f.photo} alt="" width={65} />
               <div>
@@ -189,32 +209,38 @@ export function Planner({ data, run }: Props) {
                 <small>
                   {range
                     ? "Per cooking day"
-                    : f.paid + " committed · " + f.held + " held"}
+                    : online
+                      ? f.paid + " booked"
+                      : f.paid + " committed · " + f.held + " held"}
                 </small>
               </div>
             </div>
-            <label>
-              Total prepared
-              <input
-                type="number"
-                name={"count" + f.id}
-                min={used}
-                max={100000}
-                required
-                defaultValue={rows[index].opening}
-                onChange={(e) => patch({ opening: Number(e.target.value) })}
-              />
-            </label>
+            {!online && (
+              <label>
+                Total prepared
+                <input
+                  type="number"
+                  name={"count" + f.id}
+                  min={used}
+                  max={100000}
+                  required
+                  defaultValue={rows[index].opening}
+                  onChange={(e) => patch({ opening: Number(e.target.value) })}
+                />
+              </label>
+            )}
             <label>
               Online parcels
               <input
                 type="number"
                 name={"online" + f.id}
                 min={used}
-                max={r.opening}
+                max={online ? 100000 : r.opening}
                 required={r.cooking}
                 defaultValue={
-                  !data.published.includes(m.day) ? undefined : r.online_limit
+                  !data.published.includes(m.day) && !r.online_limit
+                    ? undefined
+                    : r.online_limit
                 }
                 placeholder="Enter limit"
                 onChange={(e) =>
@@ -222,6 +248,35 @@ export function Planner({ data, run }: Props) {
                 }
               />
             </label>
+            {online && (
+              <>
+                <label>
+                  Pickup from
+                  <input
+                    type="time"
+                    name={"from" + r.id}
+                    required={r.cooking}
+                    value={r.pickupFrom}
+                    onChange={(e) => patch({ pickupFrom: e.target.value })}
+                  />
+                </label>
+                <label>
+                  Pickup until
+                  <input
+                    type="time"
+                    name={"until" + r.id}
+                    required={r.cooking}
+                    value={r.pickupTo === "24:00" ? "00:00" : r.pickupTo}
+                    onChange={(e) =>
+                      patch({
+                        pickupTo:
+                          e.target.value === "00:00" ? "24:00" : e.target.value,
+                      })
+                    }
+                  />
+                </label>
+              </>
+            )}
             <div className="plan-left">
               <b>
                 {!r.cooking || r.paused || (range && !r.weekdays.length)

@@ -1,3 +1,4 @@
+import { review, type Menu, type Staff, type Profile } from "../lib/types";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { randomBytes } from "node:crypto";
@@ -132,6 +133,129 @@ test("Real identities on a separate hosted database", async (t) => {
     (await request("auth", { ...owner, email: "another@example.test" }, true))
       .status,
     403,
+  );
+
+  await t.test(
+    "Only eligible online slots, immediate kitchen bookings and safe handoff",
+    async () => {
+      const menu = async (day?: string): Promise<Menu> =>
+        (await request("menu", day)).json();
+      const day = (await menu()).days[1];
+      const desk = async (): Promise<Staff> =>
+        (await request("workspace", day, true, admin)).json();
+      const update = async (id: string, action: string, extra = {}) =>
+        request("change", { id, action, ...extra }, true, admin);
+      const foods = (await desk()).menu.foods.map((f) => ({
+        id: f.id,
+        opening: 500,
+        online_limit: f.id === 3 ? 1 : 500,
+        cooking: true,
+        paused: false,
+        special: false,
+        pickupFrom: f.id === 2 ? "12:30" : "12:00",
+        pickupTo: f.id === 1 ? "13:00" : "14:00",
+      }));
+      const save = () =>
+        request(
+          "daily",
+          { day, foods, copy: false, publish: true },
+          true,
+          admin,
+        );
+      foods[0].pickupTo = "11:00";
+      assert.equal((await save()).status, 409);
+      foods[0].pickupTo = "13:00";
+      assert.equal((await save()).status, 200);
+      assert.equal((await request("move", {}, true, admin)).status, 403);
+      const m = await menu(day);
+      function payload(index: number, ids = [1, 2]) {
+        const lines = ids.map((id) => {
+          const d = m.foods.find((f) => f.id === id)!;
+          return {
+            dish: id,
+            name: d.name,
+            price: d.price,
+            qty: id === 1 ? 3 : 1,
+          };
+        });
+        const slot = m.slots[index].id;
+        return {
+          day,
+          slot,
+          lines,
+          idem: crypto.randomUUID(),
+          pickup: "Test",
+          revision: review(m, lines, slot, "Test"),
+        };
+      }
+      assert.equal((await request("book", payload(48), false, c2)).status, 409);
+      assert.equal((await request("book", payload(52), false, c2)).status, 409);
+      assert.equal((await menu(day)).foods[0].left, 500);
+      const body = payload(50);
+      const book = async () => request("book", body, false, c2);
+      const confirmed = await book();
+      assert.equal(confirmed.status, 200);
+      const { id } = await confirmed.json();
+      assert.equal((await (await book()).json()).id, id);
+      const after = await menu(day);
+      assert.deepEqual(
+        after.foods.slice(0, 2).map((f) => f.left),
+        [497, 499],
+      );
+      const ws = await desk();
+      assert.equal(ws.tickets[0].outcome, "unpaid");
+      assert.equal(ws.tickets[0].status, "Confirmed");
+      assert.equal(ws.tickets[0].code, undefined);
+      assert.equal(ws.tickets[0].start, m.slots[50].start);
+      assert.equal(ws.upcoming?.[0].count, 1);
+      assert.equal(ws.menu.foods[0].due, 3);
+      const profile: Profile = await (
+        await request("me", {}, false, c2)
+      ).json();
+      const code = profile.orders[0].code;
+      assert.match(code, /^\d{6}$/);
+      assert.equal((await update(id, "Preparing")).status, 200);
+      assert.equal((await update(id, "Ready for pickup")).status, 200);
+      assert.equal(
+        (await update(id, "Collected", { code: "bad" })).status,
+        409,
+      );
+      assert.equal((await update(id, "Collected", { code })).status, 200);
+      assert.equal((await update(id, "Collected", { code })).status, 409);
+      assert.equal((await desk()).menu.foods[0].due, 0);
+      const race = await Promise.all(
+        [1, 2].map(() => request("book", payload(51, [3]), false, c2)),
+      );
+      assert.deepEqual(race.map((r) => r.status).sort(), [200, 409]);
+      const last = await race.find((r) => r.ok)!.json();
+      assert.equal((await menu(day)).foods[2].left, 0);
+      assert.equal(
+        (
+          await update(last.id, "Cancelled", {
+            confirmed: true,
+            reason: "Customer cancelled",
+          })
+        ).status,
+        200,
+      );
+      assert.equal((await menu(day)).foods[2].left, 1);
+      assert.equal(
+        (
+          await update(last.id, "Refund", {
+            confirmed: true,
+            reason: "No payment",
+          })
+        ).status,
+        409,
+      );
+      for (const name of ["payments", "refunds", "outbox", "movements"])
+        assert.equal(await db.collection(name).countDocuments(), 0);
+      const report = await (
+        await request("reports", { start: day, end: day }, true, admin)
+      ).json();
+      assert.equal(report.orders.length, 2);
+      assert.equal(report.portions[0].collected, 3);
+    },
   );
   assert.equal((await request("logout", {}, true, admin)).status, 200);
   assert.equal(

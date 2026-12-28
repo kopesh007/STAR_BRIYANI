@@ -213,7 +213,7 @@ export function Hero({
             <ChevronDown size={15} />
           </button>
           <h1 key={idx}>
-            {menuPreview || m.mode === "hosted" ? "Pick your" : "Book your"}
+            {menuPreview ? "Pick your" : "Book your"}
             <br />
             <em className={name.length > 7 ? "smaller" : ""}>
               {name}.
@@ -229,9 +229,11 @@ export function Hero({
             </em>
           </h1>
           <p className="support">
-            {menuPreview || m.mode === "hosted"
-              ? "Explore today’s dishes and pickup times at Star Biryani."
-              : "Pick a time, pay online and collect at Star Biryani."}
+            {m.mode === "hosted"
+              ? "Choose your dishes and pickup time. No online payment needed."
+              : menuPreview
+                ? "Explore today’s dishes and pickup times at Star Biryani."
+                : "Pick a time, pay online and collect at Star Biryani."}
           </p>
         </div>
         <div className="art">

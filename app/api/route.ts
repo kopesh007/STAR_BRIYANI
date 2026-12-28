@@ -30,6 +30,7 @@ import {
   change,
   day,
   hold,
+  book,
   id,
   item,
   tickets,
@@ -146,7 +147,7 @@ export async function POST(req: NextRequest) {
       return reply(await publicMenu(day.optional().parse(data)));
     if (accounts) {
       check(
-        !["hold", "resolve", "change"].includes(action),
+        !["hold", "resolve"].includes(action),
         "Online payments are disabled.",
         403,
       );
@@ -253,7 +254,13 @@ export async function POST(req: NextRequest) {
           true,
         );
       });
-    } else if (action === "hold") {
+    } else if (action === "book") {
+      permit(p, "customer");
+      await limit("book:" + p.id, 8);
+      return reply({ id: await book(p, data) });
+    } else if (action === "move" && accounts)
+      throw new Problem("Use Daily menu to set online portions.", 403);
+    else if (action === "hold") {
       permit(p, "customer");
       await limit("pay:" + p.id, 8);
       const key = await hold(p, data);

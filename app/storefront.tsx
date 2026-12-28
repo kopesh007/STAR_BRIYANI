@@ -257,7 +257,9 @@ export default function Storefront({
         loaded.current = true;
       }
       const paid = p.orders.find(
-        (t) => t.outcome === "paid" && t.id === localStorage.getItem("sb:pay"),
+        (t) =>
+          (t.outcome === "paid" || t.outcome === "unpaid") &&
+          t.id === localStorage.getItem("sb:pay"),
       );
       if (paid && p.user) {
         localStorage.removeItem("sb:pay");
@@ -279,7 +281,10 @@ export default function Storefront({
     };
     const off = () => offline(true);
     const stop = menuPreview || auth.accounts ? () => {} : subscribe(refresh),
-      timer = setInterval(refresh, menuPreview || auth.accounts ? 30000 : 4000),
+      timer = setInterval(
+        refresh,
+        menuPreview ? 30000 : auth.accounts ? 7000 : 4000,
+      ),
       tick = setInterval(() => now(Date.now() + serverOffset.current), 1000);
     window.addEventListener("online", refresh);
     window.addEventListener("focus", refresh);
@@ -428,7 +433,7 @@ export default function Storefront({
       </button>
     );
   }
-  async function pay() {
+  async function submitBooking() {
     if (!ready || !slot || !user) return;
     const stamp = review(m, lines, slot, pickup.trim());
     if (revision.current !== stamp) {
@@ -436,7 +441,7 @@ export default function Storefront({
       idem.current = crypto.randomUUID();
     }
     await saveQueue.current;
-    const r = await api<{ id: string }>("hold", {
+    const r = await api<{ id: string }>(auth.accounts ? "book" : "hold", {
       day: m.day,
       slot,
       pickup: pickup.trim(),
@@ -446,6 +451,13 @@ export default function Storefront({
     });
     localStorage.setItem("sb:pay", r.id);
 
+    if (auth.accounts) {
+      basket({});
+      select("");
+      idem.current = "";
+      revision.current = "";
+      localStorage.removeItem("sb:" + user.id);
+    }
     receipt(r.id);
     const p = await fetchMe();
     await fetchMenu(m.day);
@@ -465,8 +477,8 @@ export default function Storefront({
       Math.ceil((Date.parse(t.expires) - clock) / 1000),
     );
     const check = t.outcome === "checking" || t.state === "held",
-      paid = t.outcome === "paid",
-      printed = !check && paid && active(t) && !!t.code;
+      booked = t.outcome === "paid" || t.outcome === "unpaid",
+      printed = !check && booked && active(t) && !!t.code;
     const s = { ...t.snapshot, currency: t.currency };
     return (
       <>
@@ -517,7 +529,7 @@ export default function Storefront({
               </button>
             )}
           </div>
-        ) : !paid ? (
+        ) : !booked ? (
           <div className="notice stack">
             <strong>Payment {t.outcome}. No booking made.</strong>
             <button
@@ -648,7 +660,9 @@ export default function Storefront({
                   const reason = await ask({
                     title: "Cancel order?",
                     message:
-                      "This cancels the whole order and requests a refund. Enter a reason to confirm.",
+                      t.outcome === "unpaid"
+                        ? "This cancels the whole booking and releases the portions. Enter a reason to confirm."
+                        : "This cancels the whole order and requests a refund. Enter a reason to confirm.",
                     reason: true,
                     action: "Cancel order",
                     dismiss: "Keep order",
@@ -661,6 +675,7 @@ export default function Storefront({
                       reason,
                     });
                     await fetchMe();
+                    await fetchMenu(m.day);
                   }
                 })
               }
@@ -668,7 +683,7 @@ export default function Storefront({
               Cancel order
             </button>
           )}
-        {!check && paid && (
+        {!check && booked && (
           <button
             className="secondary"
             onClick={() => {
@@ -704,7 +719,9 @@ export default function Storefront({
   const title =
     panel === "ticket" && ticket?.status === "Confirmed"
       ? "Pickup confirmed"
-      : titles[panel] || "Sign in";
+      : auth.accounts && panel === "review"
+        ? "Review booking"
+        : titles[panel] || "Sign in";
   return (
     <>
       {confirmation}
@@ -834,7 +851,7 @@ export default function Storefront({
           data-preview={menuPreview}
         >
           <Brand />
-          {auth.accounts && <small>Online checkout unavailable</small>}
+          {auth.accounts && <small>Online pickup · No payment required</small>}
           {(demo || menuPreview) && (
             <small>
               {menuPreview
@@ -917,6 +934,12 @@ export default function Storefront({
                 </div>
                 <strong>{money(selected.price, c)} per portion</strong>
                 {availability(selected)}
+                {auth.accounts && (
+                  <small>
+                    Pickup from {selected.pickupFrom} to {selected.pickupTo} ·{" "}
+                    {c.zone}
+                  </small>
+                )}
                 {selected.description && <p>{selected.description}</p>}
                 {(["ingredients", "dietary", "allergens"] as const).map(
                   (k) =>
@@ -1078,7 +1101,14 @@ export default function Storefront({
                             Only {f.left} left. Change quantity to {f.left}?
                           </button>
                         ) : (
-                          availability(f)
+                          <>
+                            {availability(f)}
+                            {auth.accounts && (
+                              <small>
+                                Pickup {f.pickupFrom} – {f.pickupTo}
+                              </small>
+                            )}
+                          </>
                         )}
                         {f && changed && (
                           <button
@@ -1092,14 +1122,18 @@ export default function Storefront({
                     );
                   })}
                   <Bills bill={{ ...bill, inclusive: c.inclusive }} c={c} />
-                  <small>Food is only held when you proceed to payment.</small>
+                  <small>
+                    {auth.accounts
+                      ? "Portions are reserved when you confirm your booking."
+                      : "Food is only held when you proceed to payment."}
+                  </small>
                   {n > c.max && (
                     <p role="alert">Limit of {c.max} portions per order.</p>
                   )}
                   {!eligible.length && (
                     <p role="alert">
-                      No pickup times fit this cart. Try fewer portions or
-                      another service date.
+                      No common pickup time fits this cart. Try another date or
+                      book dishes separately.
                     </p>
                   )}
                   {datePicker()}
@@ -1118,7 +1152,8 @@ export default function Storefront({
             <>
               {datePicker()}
               <p>
-                {c.address} · {c.zone}
+                {c.address && c.address + " · "}
+                {c.zone}
               </p>
               {!eligible.length && (
                 <p>
@@ -1138,13 +1173,11 @@ export default function Storefront({
                   This time is no longer available. Choose another.
                 </p>
               )}
-              {n && (menuPreview || auth.accounts) ? (
+              {n && menuPreview ? (
                 <>
                   <p className="notice">
-                    {auth.accounts
-                      ? "Checkout is currently unavailable."
-                      : "Menu preview only. Your cart stays on this device."}{" "}
-                    Pickup times are not reserved.
+                    Menu preview only. Your cart stays on this device. Pickup
+                    times are not reserved.
                   </p>
                   <button className="primary" onClick={() => show("cart")}>
                     Back to cart
@@ -1167,7 +1200,11 @@ export default function Storefront({
           )}
           {panel === "review" && user && (
             <>
-              <p>Pickup only · Online payment required</p>
+              <p>
+                {auth.accounts
+                  ? "Pickup only · No payment required. Confirming sends your order to the kitchen."
+                  : "Pickup only · Online payment required"}
+              </p>
               <strong>
                 {calendar(m.day)} ·{" "}
                 {windowSlot ? slotLabel(windowSlot) : "Time expired"}
@@ -1219,11 +1256,13 @@ export default function Storefront({
                     !pickup.trim() ||
                     !eligible.some((s) => s.id === slot)
                   }
-                  onClick={() => run(pay)}
+                  onClick={() => run(submitBooking)}
                 >
                   {busy
                     ? "Checking…"
-                    : "Pay " + money(bill.total, c) + " & book"}
+                    : auth.accounts
+                      ? "Confirm booking"
+                      : "Pay " + money(bill.total, c) + " & book"}
                 </button>
               )}
             </>

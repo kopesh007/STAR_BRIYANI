@@ -8,7 +8,7 @@ export async function GET() {
     if (accounts) {
       await tx(store, false);
       return Response.json(
-        { ok: true, mode: "hosted", checkout: false },
+        { ok: true, mode: "hosted", checkout: false, booking: "direct" },
         { headers: { "Cache-Control": "no-store" } },
       );
     }

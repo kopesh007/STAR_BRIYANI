@@ -1,6 +1,6 @@
 # Star Biryani
 
-Customers can see what’s cooking, reserve portions for a pickup time and collect a paid order with a one-time code. Staff plan service dates, control online quantities separately from kitchen stock and manage each order through handoff.
+Customers choose dishes and an available pickup window, then confirm without payment. Staff set online quantities, pack by pickup time and verify a one-time code at collection.
 
 ## Windows preview
 
@@ -17,7 +17,7 @@ Screenshots use demo data. The mobile views use a 390 × 844 touch viewport in C
 
 ## Hosted accounts
 
-The [storefront](https://starbriyani.vercel.app/) supports customer registration, saved dishes, account carts and order history. [Admin sign-in](https://starbriyani.vercel.app/admin) and /staff use a separate staff cookie. The hosted account deployment uses its own MongoDB database, star_biryani_hosted. It never enables simulated users or payments. Online checkout is disabled in this mode.
+The [storefront](https://starbriyani.vercel.app/) supports customer registration, saved dishes, account carts and order history. [Admin sign-in](https://starbriyani.vercel.app/admin) and /staff use a separate staff cookie. The hosted account deployment uses its own MongoDB database, star_biryani_hosted. Customers confirm bookings directly. No payment is taken. Each order is marked unpaid, immediately consumes online portions and appears in the kitchen queue.
 
 - Set a production-only STAR_AUTH_KEY secret generated from 32 random bytes encoded as base64url. Back it up privately. Changing the key makes existing passwords and authenticator enrollments unusable. Keep MONGODB_URI private and grant access to star_biryani_hosted. Only Vercel Production uses this opt-in with a non-live configuration.
 - For initial setup in a protected shell, inject the same key and URI, set STAR_MODE=hosted and run `npm run hosted -- --invite`. Only run this for the intended production database. It provisions indexes, six starting products, and example quantities for two days. Review prices, settings and daily menus before advertising. A new invite replaces any unclaimed one and expires in seven days.
@@ -25,11 +25,18 @@ The [storefront](https://starbriyani.vercel.app/) supports customer registration
 - A password account uses an email as its identifier. This does not verify mailbox ownership. Recovery uses the saved code, without email delivery. To offer Google accounts, configure the exact site origin in Google Identity Services and add the public GOOGLE_CLIENT_ID to Vercel Production. Existing password accounts are never silently merged into Google identities. Grant additional staff roles only to verified Google accounts.
 - Keep the payment-enabled environments described in the deployment guide separate. Hosted accounts do not migrate automatically into staging or live.
 
+### Running online pickup
+
+- In **Admin → Daily menu**, select the date and set online parcels and the pickup start and end for each dish. Use **Date range** for recurring days. A midnight end means the end of the service day. The menu requires at least one complete pickup slot inside store hours.
+- The storefront filters pickup times to the overlap for the entire cart. Preparation time, booking cutoff, online quantity and per-slot capacity still apply. Only **Confirm booking** reserves portions. The customer gets a one-time pickup code in **My orders**.
+- Keep **Kitchen** visible. It refreshes every five seconds while open and lists orders by pickup window. The packing summary excludes ready orders. Other active service dates are shown above the queue. Use **Start preparing**, **Mark ready** and **Verify & collect**. The customer can follow progress in My orders.
+- Cancelling before preparation releases portions. If preparation has begun, return only usable portions from History. No payment, refund, walk-in or email jobs are created. The hosted booking report counts quantities by dish and window.
+
 ## Vercel menu preview
 
 Import the repository with the Next.js preset. Without STAR_AUTH_KEY, set only `MONGODB_URI` and `MONGODB_DB` in the Vercel environment and redeploy. Use a dedicated database such as `star_biryani` or the existing `star_biryani_demo`. Leave STAR_MODE and APP_URL unset for this public preview. The server matches the HTTPS origin to the request host and accepts menu reads only. The cart stays in the browser.
 
-An existing demo with a published day supplies the menu and remaining portions. Otherwise, the preview initializes a single sample catalog in `menu_preview` with example prices, stock and pickup times. If storage is unavailable, the storefront shows a sample menu and /api/health returns 503. No customer accounts, bookings or payments are created. To enable real orders, use the separate [deployment guide](docs/deployment.md).
+An existing demo with a published day supplies the menu and remaining portions. Otherwise, the preview initializes a single sample catalog in `menu_preview` with example prices, stock and pickup times. If storage is unavailable, the storefront shows a sample menu and /api/health returns 503. No customer accounts, bookings or payments are created. For payment-enabled deployments, use the separate [deployment guide](docs/deployment.md).
 
 ## Run locally
 
@@ -48,7 +55,7 @@ Use Node.js 24 LTS or newer and a MongoDB replica set with transaction and chang
 
 The transparent cards are enabled by default. Compare [glass](http://127.0.0.1:3100/?cards=glass#menu) and [classic](http://127.0.0.1:3100/?cards=classic#menu) without changing inventory. Set `PRODUCT_CARDS=classic` and restart to restore the previous style for everyone.
 
-## How booking works
+## Payment-enabled deployments and local simulation
 
 - Prepare 1,000 portions and allocate 300 online. A three-portion hold leaves 297 online. Payment keeps the same balance. Expiry releases the hold. Counter sales, waste and timed batches also affect availability.
 - Publish a day or a date range, skip individual weekdays per dish and protect dates that already have movements or orders.

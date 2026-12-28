@@ -4,6 +4,7 @@ import {
   check,
   invalidate,
   mode,
+  accounts,
   tx,
   one,
   insert,
@@ -52,15 +53,20 @@ const order = z.object({
 });
 export async function hold(person: Person, input: unknown) {
   check(mode !== "hosted", "Online payment is disabled.", 403);
+  return reserve(person, input, false);
+}
+export async function book(person: Person, input: unknown) {
+  check(accounts, "Direct booking unavailable.", 403);
+  permit(person, "customer");
+  return reserve(person, input, true);
+}
+async function reserve(person: Person, input: unknown, direct: boolean) {
   const b = order.parse(input);
   return tx(async () => {
     const prior = await one("attempts", { person: person.id, idem: b.idem });
     const hash = JSON.stringify(b);
     if (prior) {
-      check(
-        prior.revision === hash,
-        "This payment request changed. Check My orders.",
-      );
+      check(prior.revision === hash, "This request changed. Check My orders.");
       return prior.id;
     }
     check(
@@ -158,10 +164,11 @@ export async function hold(person: Person, input: unknown) {
       pickup: b.pickup,
       expires: now(c.hold * 60000),
       created: now(),
-      state: "held",
-      outcome: "pending",
+      state: direct ? "committed" : "held",
+      outcome: direct ? "unpaid" : "pending",
     };
     await insert("attempts", a);
+    if (direct) await confirmBooking(a);
     await track(b.day);
     return a.id;
   });
@@ -180,7 +187,10 @@ export async function tickets(
   if (view === "lead")
     pipeline.push({
       $match: {
-        $or: [{ state: "held" }, { outcome: { $in: ["checking", "paid"] } }],
+        $or: [
+          { state: "held" },
+          { outcome: { $in: ["checking", "paid", "unpaid"] } },
+        ],
       },
     });
   pipeline.push({
@@ -282,6 +292,7 @@ export async function notify(
     reason: note,
     at: now(),
   });
+  if (accounts) return;
   for (const recipient of ["customer", "staff"]) {
     const filter = { attempt: key, message: status, recipient };
     await put(
@@ -334,6 +345,7 @@ export type Capture = {
   captured: number;
 };
 export async function capture(p: Capture) {
+  check(!accounts, "Payments are disabled.", 403);
   return tx(async () => {
     const a = await attempt(p.attempt);
     check(
@@ -376,20 +388,27 @@ export async function capture(p: Capture) {
       await track(a.day);
       return;
     }
-    await insert("bookings", {
-      attempt: a.id,
-      code: String(randomInt(100000, 1000000)),
-      status: "Confirmed",
-      created: now(),
-    });
-    await notify(a.id, "Confirmed");
-    await put(
-      "profiles",
-      { id: a.person },
-      { $set: { cart: {}, name: a.pickup } },
-    );
+    await confirmBooking(a);
     await track(a.day);
   });
+}
+async function confirmBooking(a: {
+  id: string;
+  person: string;
+  pickup: string;
+}) {
+  await insert("bookings", {
+    attempt: a.id,
+    code: String(randomInt(100000, 1000000)),
+    status: "Confirmed",
+    created: now(),
+  });
+  await notify(a.id, "Confirmed");
+  await put(
+    "profiles",
+    { id: a.person },
+    { $set: { cart: {}, name: a.pickup } },
+  );
 }
 export async function change(p: Person, raw: unknown) {
   const b = z
@@ -456,7 +475,7 @@ export async function change(p: Person, raw: unknown) {
         return;
       } else if (next === "Refund") {
         check(
-          !active(t) && !t.refund,
+          a.outcome === "paid" && !active(t) && !t.refund,
           "Cancel active orders before refunding.",
         );
         await requestRefund(a.id, why);
@@ -473,7 +492,17 @@ export async function change(p: Person, raw: unknown) {
           await notify(a.id, "Delayed · " + why, p.id);
           return;
         }
-        if (next === "Cancelled") await requestRefund(a.id, why);
+        if (next === "Cancelled") {
+          if (a.outcome === "paid") await requestRefund(a.id, why);
+          else if (a.outcome === "unpaid" && t.status === "Confirmed") {
+            await put(
+              "attempts",
+              { id: a.id },
+              { $set: { state: "returned" } },
+            );
+            await track(a.day);
+          }
+        }
       }
     }
     await put(

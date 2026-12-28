@@ -1,5 +1,5 @@
 import { day } from "./orders";
-import { collection, find, opts, check, store } from "./db";
+import { accounts, collection, find, opts, check, store } from "./db";
 import { reference, type Line } from "./types";
 import { instant } from "./menu";
 import { z } from "zod";
@@ -28,6 +28,77 @@ export async function reports(data: unknown) {
     };
   const local = (at: string, pattern: string) =>
     format(new TZDate(Date.parse(at), c.zone), pattern);
+  if (accounts) {
+    const bookings = await collection("attempts")
+      .aggregate(
+        [
+          { $match: { day: range, outcome: "unpaid" } },
+          { $sort: { start: 1, created: 1 } },
+          {
+            $lookup: {
+              from: "bookings",
+              localField: "id",
+              foreignField: "attempt",
+              as: "booking",
+            },
+          },
+          { $unwind: "$booking" },
+        ],
+        opts(),
+      )
+      .toArray();
+    const totals = new Map<
+      string,
+      {
+        day: string;
+        pickup: string;
+        dish: string;
+        booked: number;
+        collected: number;
+        cancelled: number;
+        missed: number;
+      }
+    >();
+    const orders = [];
+    for (const a of bookings) {
+      const id = reference(a.id),
+        pickup = local(a.start, "HH:mm"),
+        status = a.booking.status;
+      if (
+        search &&
+        a.person !== search &&
+        !id.includes(search.toUpperCase()) &&
+        !a.id.startsWith(search)
+      )
+        continue;
+      orders.push({
+        day: a.day,
+        pickup,
+        booking: id,
+        name: a.pickup,
+        status,
+        items: a.lines.map((l: Line) => l.qty + " × " + l.name).join(", "),
+      });
+      for (const l of a.lines) {
+        const key = a.day + "/" + pickup + "/" + l.dish;
+        const row = totals.get(key) || {
+          day: a.day,
+          pickup,
+          dish: l.name,
+          booked: 0,
+          collected: 0,
+          cancelled: 0,
+          missed: 0,
+        };
+        if (status === "Cancelled") row.cancelled += l.qty;
+        else row.booked += l.qty;
+        if (status === "Collected") row.collected += l.qty;
+        if (status === "Missed") row.missed += l.qty;
+        totals.set(key, row);
+      }
+    }
+    return { portions: [...totals.values()], orders };
+  }
   const ledger = new Map<
     string,
     { currency: string; captured: number; refunded: number; count: number }

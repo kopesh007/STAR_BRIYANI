@@ -61,6 +61,8 @@ export async function draft(day: string, copy = false) {
       dish,
       opening: 0,
       online_limit: null,
+      pickupFrom: old?.pickupFrom,
+      pickupTo: old?.pickupTo,
       cooking: old?.cooking ?? true,
       special: old?.special ?? false,
       paused: false,
@@ -146,6 +148,8 @@ export async function readMenu(date?: string, admin = false): Promise<Menu> {
     const o = service?.offerings.find((x: { dish: number }) => x.dish === d.id);
     return {
       ...d,
+      pickupFrom: o?.pickupFrom || c.open,
+      pickupTo: o?.pickupTo || c.close,
       opening: o?.opening ?? 0,
       online_limit: o?.online_limit ?? null,
       cooking: o?.cooking ?? true,
@@ -269,9 +273,17 @@ export async function readMenu(date?: string, admin = false): Promise<Menu> {
                 : "Sold out today"
               : blocked;
     const earliest =
-      now + 60000 * (Math.max(c.lead, f.prep) + c.hold + c.cutoff);
+      now +
+      60000 * (Math.max(c.lead, f.prep) + (accounts ? 0 : c.hold) + c.cutoff);
+    const from = instant(day, f.pickupFrom, c),
+      until = instant(day, f.pickupTo, c);
     for (const s of slots)
-      if (Date.parse(s.start) >= earliest && s.orders > 0 && s.portions > 0)
+      if (
+        Date.parse(s.start) >= Math.max(earliest, from) &&
+        Date.parse(s.end) <= until &&
+        s.orders > 0 &&
+        s.portions > 0
+      )
         f.possible[s.id] = Math.min(
           f.left,
           capacity(Date.parse(s.start)),
@@ -303,7 +315,8 @@ export async function readMenu(date?: string, admin = false): Promise<Menu> {
       ? slots
       : slots.filter(
           (s) =>
-            Date.parse(s.start) >= now + 60000 * (c.lead + c.hold + c.cutoff),
+            Date.parse(s.start) >=
+            now + 60000 * (c.lead + (accounts ? 0 : c.hold) + c.cutoff),
         ),
   };
 }

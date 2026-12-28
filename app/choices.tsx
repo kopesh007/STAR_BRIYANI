@@ -44,6 +44,7 @@ export function PickupPicker({ m, lines, selected, select }: PickerProps) {
   const groups: { key: string; name: string; items: Slot[] }[] = [];
   const first = m.slots.find((s) => !slotProblem(m, s, lines));
   for (const slot of m.slots) {
+    if (m.mode === "hosted" && slotProblem(m, slot, lines)) continue;
     const hour = clock.format(Date.parse(slot.start)).toUpperCase();
     const last = groups.at(-1);
     if (last && last.name === hour && last.items.length < 6)
@@ -61,7 +62,9 @@ export function PickupPicker({ m, lines, selected, select }: PickerProps) {
   const current =
     groups.find((g) => g.key === view) || find(selected) || find(first.id);
   const index = groups.indexOf(current);
-  const selectedSlot = m.slots.find((s) => s.id === selected);
+  const selectedSlot =
+    current.items.find((s) => s.id === selected) ||
+    find(selected)?.items.find((s) => s.id === selected);
   return (
     <section className="time-picker stack" aria-label="Pickup windows">
       <button

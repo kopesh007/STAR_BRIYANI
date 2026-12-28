@@ -1,5 +1,6 @@
 import { z } from "zod";
 import {
+  accounts,
   collection,
   find,
   many,
@@ -18,6 +19,14 @@ import type { Settings, Person } from "./types";
 const count = z.int().min(0).max(100000);
 const planned = z
   .object({
+    pickupFrom: z
+      .string()
+      .regex(/^([01]\d|2[0-3]):[0-5]\d$/)
+      .optional(),
+    pickupTo: z
+      .string()
+      .regex(/^(([01]\d|2[0-3]):[0-5]\d|24:00)$/)
+      .optional(),
     priorLimit: count.nullable().optional(),
     previous: count.optional(),
     id: z.int().min(1).max(6),
@@ -52,6 +61,31 @@ export async function plan(p: Person, c: Settings, raw: unknown) {
       new Set(b.foods.map((f) => f.id)).size === 6,
     "Choose a valid date range starting today or later.",
   );
+  if (accounts && !b.copy) {
+    for (const f of b.foods) {
+      f.opening = f.online_limit;
+      const from = f.pickupFrom || c.open,
+        to = f.pickupTo || c.close;
+      const mins = (s: string) =>
+        Number(s.slice(0, 2)) * 60 + Number(s.slice(3));
+      const first =
+        mins(c.open) +
+        Math.ceil((mins(from) - mins(c.open)) / c.interval) * c.interval;
+      if (f.cooking)
+        check(
+          from >= c.open && to <= c.close && first + c.interval <= mins(to),
+          "Choose pickup times within " +
+            c.open +
+            " – " +
+            c.close +
+            " that fit at least one " +
+            c.interval +
+            " minute slot for dish " +
+            f.id +
+            ".",
+        );
+    }
+  }
   const closed = new Set(c.closures.split(/[ ,\n]+/));
   if (b.through) {
     check(!b.copy && b.publish, "Choose Publish for a range.");
@@ -113,6 +147,8 @@ export async function plan(p: Person, c: Settings, raw: unknown) {
         });
         return {
           dish: f.id,
+          pickupFrom: f.pickupFrom,
+          pickupTo: f.pickupTo,
           cooking,
           opening: cooking ? f.opening : 0,
           online_limit: cooking ? f.online_limit : 0,
@@ -160,13 +196,15 @@ export async function plan(p: Person, c: Settings, raw: unknown) {
         old.name +
           " already has " +
           used +
-          " parcels held or committed. Keep at least that online limit.",
+          (accounts
+            ? " parcels booked. Keep at least that online limit."
+            : " parcels held or committed. Keep at least that online limit."),
       );
       check(
         f.priorLimit === undefined || f.priorLimit === old.online_limit,
         "Online limit changed. Reopen Daily menu before saving.",
       );
-      if (existing?.published) {
+      if (existing?.published && !accounts) {
         check(
           f.previous === undefined ||
             f.previous === old.opening + old.correction + old.batch,
@@ -193,7 +231,9 @@ export async function plan(p: Person, c: Settings, raw: unknown) {
       }
       offerings.push({
         dish: f.id,
-        opening: existing?.published ? old.opening : f.opening,
+        opening: existing?.published && !accounts ? old.opening : f.opening,
+        pickupFrom: f.pickupFrom,
+        pickupTo: f.pickupTo,
         cooking: f.cooking,
         paused: f.paused,
         special: f.special,

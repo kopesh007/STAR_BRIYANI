@@ -21,7 +21,12 @@ export function PickupReceipt({
       <div className="printer-case">
         <div className="printer-panel between">
           <span>
-            <i /> {demo ? "Test payment" : "Payment received"}
+            <i />{" "}
+            {ticket.outcome === "unpaid"
+              ? "Booking confirmed"
+              : demo
+                ? "Test payment"
+                : "Payment received"}
           </span>
           <button
             onClick={() => {
@@ -51,7 +56,11 @@ export function PickupReceipt({
             <div className="slip-row between">
               <b>{order}</b>
               <b>
-                {demo ? "Test paid" : "Paid"}{" "}
+                {ticket.outcome === "unpaid"
+                  ? "Unpaid"
+                  : demo
+                    ? "Test paid"
+                    : "Paid"}{" "}
                 {money(ticket.total, {
                   ...ticket.snapshot,
                   currency: ticket.currency,

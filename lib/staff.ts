@@ -327,9 +327,44 @@ export async function workspace(p: Person, date?: string): Promise<Staff> {
       lead = leads.includes(p.role);
     const status = lead && !accounts ? await health() : null;
     const rows = await tickets({ day: menu.day }, lead ? "lead" : "staff");
+    const upcoming = accounts
+      ? await collection("bookings")
+          .aggregate<{ day: string; count: number; latest: string }>(
+            [
+              {
+                $match: {
+                  status: {
+                    $in: ["Confirmed", "Preparing", "Ready for pickup"],
+                  },
+                },
+              },
+              {
+                $lookup: {
+                  from: "attempts",
+                  localField: "attempt",
+                  foreignField: "id",
+                  as: "order",
+                },
+              },
+              { $unwind: "$order" },
+              {
+                $group: {
+                  _id: "$order.day",
+                  count: { $sum: 1 },
+                  latest: { $max: "$created" },
+                },
+              },
+              { $project: { _id: 0, day: "$_id", count: 1, latest: 1 } },
+              { $sort: { day: 1 } },
+            ],
+            opts(),
+          )
+          .toArray()
+      : undefined;
     return {
       menu,
       tickets: rows,
+      upcoming,
       people:
         p.role === "owner"
           ? await collection("profiles")

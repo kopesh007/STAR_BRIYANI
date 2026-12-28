@@ -1,5 +1,19 @@
 # Counter and kitchen guide
 
+## Hosted online pickup
+
+Open [Admin](https://starbriyani.vercel.app/admin) and select **Daily menu**. Enter only the number of parcels available online for each dish. Set **Pickup from** and **Pickup until**, then publish or update the menu. For repeat days, choose **Date range** and select the weekdays for each dish.
+
+If you offer 500 biryanis and someone confirms three, 497 remain online. Adding food to a cart does not reserve it. A customer ordering several dishes can only choose a complete pickup slot that works for every dish.
+
+Keep **Kitchen** visible for updates every five seconds. Check the service date and open any other date with a booking notice. Read **To pack** for the quantities needed in each pickup window. Use **Start preparing** and **Mark ready** on each ticket. At pickup, match the booking reference and enter the customer's code under **Verify & collect**. Customers can reopen their code from **My orders**.
+
+These bookings are unpaid. Cancelling a confirmed booking before preparation restores the online balance. Once preparation has started, only return usable portions through **History**.
+
+---
+
+The instructions below apply only to the separate payment-enabled and local simulation environments.
+
 ## Open the day
 
 In **/staff → Daily menu**, use **One day** to edit a single date. Enter **Total prepared** and **Online parcels** for each cooking dish. A zero online limit keeps the dish off online sale. In a published menu, changing the prepared total records a signed correction. Use Inventory to record timed batches, waste and counter sales as they happen.

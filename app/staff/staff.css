@@ -184,3 +184,34 @@
     max-width: 22%;
   }
 }
+
+.desk .packing {
+  background: #f8e5cd;
+  border-left: 5px solid #dc3e18;
+  border-radius: 16px;
+  padding: 16px 20px;
+}
+.desk .packing p {
+  margin: 6px 0 0;
+  font-weight: 700;
+}
+.desk .incoming {
+  background: #ecf7e7;
+  color: #204529;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.desk .booking-state {
+  background: #e5f0d7;
+  border-radius: 14px;
+  padding: 5px 10px;
+  color: #274f29;
+  font-size: 13px;
+}
+.desk .tickets section {
+  overflow-wrap: anywhere;
+}
+.desk .tickets .between {
+  flex-wrap: wrap;
+  gap: 8px;
+}

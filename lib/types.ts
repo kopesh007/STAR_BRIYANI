@@ -44,6 +44,8 @@ export type Dish = {
   price: number;
 };
 export type Stock = {
+  pickupFrom?: string;
+  pickupTo?: string;
   opening: number;
   online_limit: number | null;
   physical: number;
@@ -152,6 +154,7 @@ export type Staff = {
     ready: string;
     reason: string;
   }[];
+  upcoming?: { day: string; count: number; latest: string }[];
   alerts: number;
   published: string[];
 };
@@ -218,7 +221,10 @@ export function slotProblem(m: Menu, slot: Slot, lines: Line[]) {
   for (const l of lines) {
     const d = m.foods.find((d) => d.id === l.dish);
     if (!d || d.message) return d?.message || "Not cooking today";
-    if ((d.possible[slot.id] ?? 0) < l.qty) return "Too early for " + d.name;
+    if ((d.possible[slot.id] ?? 0) < l.qty)
+      return m.mode === "hosted"
+        ? "Outside the available pickup times for " + d.name
+        : "Too early for " + d.name;
   }
   return "";
 }
