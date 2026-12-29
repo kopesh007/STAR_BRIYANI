@@ -105,12 +105,17 @@ async function run() {
     });
     const save = button(p, "Save receipt");
     assert.equal(await save.count(), 0);
-    await p.evaluate(() =>
-      Object.defineProperty(navigator, "canShare", {
-        configurable: true,
-        value: () => false,
-      }),
-    );
+    await p.evaluate(() => {
+      Object.defineProperties(navigator, {
+        canShare: { configurable: true, value: () => true },
+        share: {
+          configurable: true,
+          value: () => {
+            throw new Error("Save receipt should start a download directly");
+          },
+        },
+      });
+    });
     await button(p, "Tear off").click();
     await p.locator(".pickup-slip.detached").waitFor();
     await p.waitForTimeout(530);

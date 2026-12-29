@@ -76,7 +76,6 @@ export function PickupReceipt({
 }) {
   const [detached, tear] = useState(false);
   const [feed, print] = useState(0);
-  const [saving, setSaving] = useState(false);
   const [saveMessage, setSaveMessage] = useState("");
   const order = reference(ticket.id);
   const date = calendar(ticket.day);
@@ -85,10 +84,8 @@ export function PickupReceipt({
     " " +
     money(ticket.total, { ...ticket.snapshot, currency: ticket.currency });
 
-  async function saveReceipt() {
+  function saveReceipt() {
     if (!ticket.code) return;
-    setSaving(true);
-    setSaveMessage("");
     try {
       const image = receiptImage(
         order,
@@ -97,33 +94,15 @@ export function PickupReceipt({
         date,
         windowLabel,
       );
-      const filename = `smart-biryani-${order}.png`;
-      if (navigator.share && navigator.canShare) {
-        const bytes = Uint8Array.from(atob(image.split(",")[1]), (byte) =>
-          byte.charCodeAt(0),
-        );
-        const files = [new File([bytes], filename, { type: "image/png" })];
-        if (navigator.canShare({ files })) {
-          try {
-            await navigator.share({ files });
-            return;
-          } catch (error) {
-            if (error instanceof DOMException && error.name === "AbortError")
-              return;
-          }
-        }
-      }
       const link = document.createElement("a");
       link.href = image;
-      link.download = filename;
+      link.download = `smart-biryani-${order}.png`;
       document.body.append(link);
       link.click();
       link.remove();
       setSaveMessage("Receipt download started.");
     } catch {
       setSaveMessage("Couldn’t save the receipt. Try again.");
-    } finally {
-      setSaving(false);
     }
   }
 
@@ -141,7 +120,6 @@ export function PickupReceipt({
           </span>
           <button
             type="button"
-            disabled={saving}
             onClick={() => {
               if (detached) print((n) => n + 1);
               setSaveMessage("");
@@ -185,12 +163,7 @@ export function PickupReceipt({
       </div>
       {detached && (
         <div className="receipt-save">
-          <button
-            className="secondary"
-            type="button"
-            disabled={saving}
-            onClick={saveReceipt}
-          >
+          <button className="secondary" type="button" onClick={saveReceipt}>
             <Download size={17} /> Save receipt
           </button>
           {saveMessage && <small role="status">{saveMessage}</small>}
