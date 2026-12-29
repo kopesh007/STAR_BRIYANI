@@ -1,3 +1,4 @@
+import { shopName } from "./brand";
 import Stripe from "stripe";
 import { attempt, capture, release, notify, type Attempt } from "./orders";
 import {
@@ -65,7 +66,7 @@ export async function startPayment(key: string) {
             price_data: {
               currency: a.currency.toLowerCase(),
               unit_amount: a.total,
-              product_data: { name: "Star Biryani · Counter pickup" },
+              product_data: { name: `${shopName} · Counter pickup` },
             },
           },
         ],
@@ -362,7 +363,7 @@ async function mail() {
           body: JSON.stringify({
             from: process.env.MAIL_FROM,
             to: customer ? row.email : process.env.STAFF_EMAIL,
-            subject: "Star Biryani pickup update",
+            subject: `${shopName} pickup update`,
             text:
               row.message +
               "\n" +

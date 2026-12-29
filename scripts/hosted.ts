@@ -1,3 +1,4 @@
+import { shopName } from "../lib/brand";
 // Run only from a trusted shell with the production database URI and auth key.
 import { randomBytes } from "node:crypto";
 import { mkdirSync, writeFileSync } from "node:fs";
@@ -40,7 +41,7 @@ async function prepare() {
   writeFileSync(
     ".local/private/owner-setup.txt",
     [
-      "Star Biryani owner setup",
+      `${shopName} owner setup`,
       "Open /admin on your restaurant site and choose Set up owner.",
       "Paste only the next line into Owner setup code.",
       secret,

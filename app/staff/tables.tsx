@@ -46,7 +46,7 @@ export function saveCsv(data: Report) {
   a.href = URL.createObjectURL(
     new Blob(["\ufeff" + csv], { type: "text/csv" }),
   );
-  a.download = "star-biryani.csv";
+  a.download = "smart-biryani.csv";
   a.click();
   URL.revokeObjectURL(a.href);
 }

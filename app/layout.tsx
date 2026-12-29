@@ -1,3 +1,4 @@
+import { shopName } from "../lib/brand";
 import type { Metadata, Viewport } from "next";
 import { GlassLight } from "./glass";
 import "./style.css";
@@ -6,9 +7,8 @@ import "./experience.css";
 import "./glass.css";
 import "./product-glass.css";
 export const metadata: Metadata = {
-  title: "Star Biryani · Counter pickup",
-  description:
-    "Check remaining portions, book a pickup and collect at Star Biryani.",
+  title: `${shopName} · Counter pickup`,
+  description: `Check remaining portions, book a pickup and collect at ${shopName}.`,
 };
 export const viewport: Viewport = {
   themeColor: "#fcead3",

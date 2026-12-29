@@ -1,4 +1,5 @@
 "use client";
+import { shopName } from "../lib/brand";
 import { useEffect, useRef, useState, type CSSProperties } from "react";
 import {
   ArrowDown,
@@ -232,8 +233,8 @@ export function Hero({
             {m.mode === "hosted"
               ? "Choose your dishes and pickup time. No online payment needed."
               : menuPreview
-                ? "Explore today’s dishes and pickup times at Star Biryani."
-                : "Pick a time, pay online and collect at Star Biryani."}
+                ? `Explore today’s dishes and pickup times at ${shopName}.`
+                : `Pick a time, pay online and collect at ${shopName}.`}
           </p>
         </div>
         <div className="art">

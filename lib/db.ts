@@ -39,7 +39,7 @@ export function client() {
     503,
   );
   return (cache.starMongo ??= new MongoClient(uri, {
-    appName: "StarBiryani",
+    appName: "SmartBiryani",
     maxPoolSize: 15,
     serverSelectionTimeoutMS: 7000,
     waitQueueTimeoutMS: 5000,

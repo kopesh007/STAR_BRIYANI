@@ -1,4 +1,5 @@
 "use client";
+import { shopName } from "../lib/brand";
 import {
   useLayoutEffect,
   useEffect,
@@ -79,9 +80,9 @@ export function OrderIdentity({
 }
 export function Brand() {
   return (
-    <Link className="brand" href="/" aria-label="Star Biryani home">
+    <Link className="brand" href="/" aria-label={shopName + " home"}>
       <Star size={29} />
-      Star Biryani
+      {shopName}
     </Link>
   );
 }

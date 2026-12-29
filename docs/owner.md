@@ -1,6 +1,6 @@
 # Owner checklist
 
-- [ ] Confirm the brand Star Biryani and the single signature item Chicken Biryani. Confirm the exact name and appearance of “Seashell Noodles”. Its name does not establish ingredients or allergens.
+- [ ] Confirm the brand Smart Biryani and the single signature item Chicken Biryani. Confirm the exact name and appearance of “Seashell Noodles”. Its name does not establish ingredients or allergens.
 - [ ] Replace or approve six generated photos and alt text. Supply approved ingredients, dietary details and allergen information for each item. Approve the original interaction designs or provide licensed component source.
 - [ ] Verify address, map destination, contact route, counter instructions, restaurant time zone, display locale, price currency and minor-unit precision. Sample Chennai information and INR prices are for demonstration only.
 - [ ] Enter all prices, tax basis points, included or added tax and any mandatory charge. Review rounding and the receipt with the restaurant’s accountant. Do not change currencies without updating every price.

@@ -1,4 +1,5 @@
 "use client";
+import { shopName } from "../lib/brand";
 import { useState } from "react";
 import { Scissors, RotateCcw } from "lucide-react";
 import { calendar, money, reference, type Ticket } from "../lib/types";
@@ -51,7 +52,7 @@ export function PickupReceipt({
         <div className="paper-feed">
           <div className={"pickup-slip" + (detached ? " detached" : "")}>
             <div className="slip-title">
-              <Star size={19} /> Star Biryani
+              <Star size={19} /> {shopName}
             </div>
             <div className="slip-row between">
               <b>{order}</b>

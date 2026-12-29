@@ -97,7 +97,7 @@ async function check() {
       start: new Date(now + 86400000).toISOString(),
       end: new Date(now + 87300000).toISOString(),
       snapshot: {
-        address: "Star Biryani, Demo Street, Chennai",
+        address: "Smart Biryani, Demo Street, Chennai",
         instructions: "Show your pickup code at the counter.",
         locale: "en-IN",
         zone: "Asia/Kolkata",

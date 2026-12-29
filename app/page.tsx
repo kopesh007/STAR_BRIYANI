@@ -1,3 +1,4 @@
+import { shopName } from "../lib/brand";
 import { headers } from "next/headers";
 import { localDemoHost } from "../lib/demo-preview";
 import Storefront from "./storefront";
@@ -19,7 +20,7 @@ export default async function Page({
   )
     return (
       <main className="wrap">
-        <h2>Star Biryani</h2>
+        <h2>{shopName}</h2>
         <p>Online booking is disabled. Please check with the restaurant.</p>
       </main>
     );

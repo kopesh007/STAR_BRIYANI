@@ -1,4 +1,5 @@
 "use client";
+import { shopName } from "../lib/brand";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   ArrowRight,
@@ -899,7 +900,7 @@ export default function Storefront({
           )}
           {panel === "location" && (
             <>
-              <h3>Star Biryani</h3>
+              <h3>{shopName}</h3>
               <p>
                 {c.address ||
                   (auth.accounts ? "Pickup details will be posted here." : "")}

@@ -1,7 +1,8 @@
+import { shopName } from "../lib/brand";
 export default function manifest() {
   return {
-    name: "Star Biryani",
-    short_name: "Star Biryani",
+    name: shopName,
+    short_name: shopName,
     start_url: "/",
     display: "standalone",
     background_color: "#fff9f2",

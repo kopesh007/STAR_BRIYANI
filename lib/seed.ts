@@ -1,7 +1,8 @@
+import { shopName } from "./brand";
 import type { Settings } from "./types";
 export function initialSettings(demo: boolean) {
   const settings: Settings = {
-    address: demo ? "Star Biryani, Demo Street, Chennai" : "",
+    address: demo ? `${shopName}, Demo Street, Chennai` : "",
     map: demo ? "https://maps.google.com/?q=Chennai" : "",
     contact: demo ? "counter@example.test" : "",
     instructions: demo ? "Show your pickup code at the counter." : "",

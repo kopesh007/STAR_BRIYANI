@@ -1,4 +1,4 @@
-# Star Biryani
+# Smart Biryani
 
 Customers choose dishes and an available pickup window, then confirm without payment. Staff set online quantities, pack by pickup time and verify a one-time code at collection.
 
