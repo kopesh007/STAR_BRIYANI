@@ -103,11 +103,26 @@ async function run() {
       mask: [p.locator(".code")],
       maskColor: "#30201c",
     });
+    const save = button(p, "Save receipt");
+    assert.equal(await save.count(), 0);
+    await p.evaluate(() =>
+      Object.defineProperty(navigator, "canShare", {
+        configurable: true,
+        value: () => false,
+      }),
+    );
     await button(p, "Tear off").click();
     await p.locator(".pickup-slip.detached").waitFor();
     await p.waitForTimeout(530);
     assert.equal(await p.locator(".code").innerText(), code);
+    const [image] = await Promise.all([
+      p.waitForEvent("download"),
+      save.click(),
+    ]);
+    assert.equal(image.suggestedFilename(), "smart-biryani-" + ref + ".png");
+    assert.equal(await image.failure(), null);
     await button(p, "Replay").click();
+    assert.equal(await save.count(), 0);
     await p.waitForTimeout(1150);
     assert.equal(await p.locator(".code").innerText(), code);
     await p.setViewportSize({ width: 1440, height: 940 });

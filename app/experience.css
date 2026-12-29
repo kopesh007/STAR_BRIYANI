@@ -704,6 +704,12 @@
   transform: translateY(12px) rotate(-1.5deg);
   background: #fffef8;
 }
+.receipt-save {
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  margin-block: 10px 0;
+}
 .slip-title {
   display: flex;
   align-items: center;
