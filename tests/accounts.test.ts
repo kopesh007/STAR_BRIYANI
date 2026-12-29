@@ -18,7 +18,7 @@ test("Real identities on a separate hosted database", async (t) => {
   await migrate();
   assert.equal(await db.collection("profiles").countDocuments(), 0);
   const { POST } = await import("../app/api/route");
-  const origin = "https://starbriyani.vercel.app";
+  const origin = "https://smartbriyani.vercel.app";
   function request(
     action: string,
     data: unknown,
@@ -97,6 +97,58 @@ test("Real identities on a separate hosted database", async (t) => {
   });
   assert.equal(customerLogin.status, 200);
   const c2 = customerLogin.headers.get("set-cookie")!.split(";")[0];
+  await t.test(
+    "An unpublished day shows active catalog photos without offering stock or pickup",
+    async () => {
+      const before: Menu = await (await request("menu", undefined)).json();
+      const day = before.today;
+      const first = before.foods[0];
+      const hidden = before.foods[1];
+      await db.put("service", { day }, { $set: { published: false } });
+      await db.put("dishes", { id: hidden.id }, { $set: { active: false } });
+      try {
+        const catalog: Menu = await (await request("menu", day)).json();
+        assert.equal(catalog.published, false);
+        assert.ok(catalog.blocked);
+        assert.deepEqual(catalog.slots, []);
+        assert.equal(catalog.foods.length, before.foods.length - 1);
+        assert.equal(catalog.foods[0].photo, first.photo);
+        assert.ok(!catalog.foods.some((f) => f.id === hidden.id));
+        for (const f of catalog.foods) {
+          assert.ok(f.message && !f.cooking && !f.next);
+          assert.equal(f.left, 0);
+          assert.equal(f.opening, 0);
+          assert.equal(f.pickupFrom, undefined);
+          assert.deepEqual(f.possible, {});
+        }
+        const lines = [
+          { dish: first.id, name: first.name, price: first.price, qty: 1 },
+        ];
+        const slot = crypto.randomUUID();
+        const attempt = await request(
+          "book",
+          {
+            day,
+            lines,
+            slot,
+            pickup: "Test",
+            idem: crypto.randomUUID(),
+            revision: review(before, lines, slot, "Test"),
+          },
+          false,
+          c2,
+        );
+        assert.equal(attempt.status, 409);
+        assert.match((await attempt.json()).error, /Menu not published/);
+      } finally {
+        await db.put("dishes", { id: hidden.id }, { $set: { active: true } });
+        await db.put("service", { day }, { $set: { published: true } });
+      }
+      const restored: Menu = await (await request("menu", day)).json();
+      assert.equal(restored.published, true);
+      assert.equal(restored.foods[0].left, first.left);
+    },
+  );
   assert.deepEqual(
     (await (await request("me", {}, false, c2)).json()).favorites,
     [1],

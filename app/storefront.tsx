@@ -167,6 +167,7 @@ export default function Storefront({
   const ready = !!(n && n <= c.max && !invalid && eligible.length && !stale);
   const demo = m.mode === "demo";
   const isToday = m.day === m.today;
+  const browsing = m.mode === "hosted" && !m.published;
   const slotLabel = (
     s: { start: string; end: string },
     zone: Pick<Menu["settings"], "zone" | "locale"> = c,
@@ -359,6 +360,7 @@ export default function Storefront({
     });
   }
   function step(f: Food) {
+    if (browsing && !cart[f.id]) return null;
     return (
       <Step
         name={f.name}
@@ -377,7 +379,7 @@ export default function Storefront({
     );
   }
   function datePicker() {
-    return m.days.length > 1 || !isToday || !m.published ? (
+    return m.days.some((date) => date !== m.day) || !isToday ? (
       <label className="date">
         <CalendarDays size={17} />
         <select
@@ -749,7 +751,11 @@ export default function Storefront({
           <div className="menu-head between">
             <div>
               <h2>
-                {isToday ? "Today’s menu" : "Pickup menu"}
+                {browsing
+                  ? "Our menu"
+                  : isToday
+                    ? "Today’s menu"
+                    : "Pickup menu"}
                 <Star size={26} />
               </h2>
               <div className="meta row">
@@ -783,7 +789,12 @@ export default function Storefront({
           </div>
           {m.blocked && (
             <p className="notice">
-              {m.blocked}. {c.contact}
+              {browsing
+                ? m.days.length
+                  ? "Pickup is unavailable today. Choose a different date to see the pickup menu."
+                  : "Browse our dishes now. Pickup times haven’t been posted yet."
+                : m.blocked + "."}{" "}
+              {c.contact}
             </p>
           )}
           {stale && (
@@ -843,7 +854,7 @@ export default function Storefront({
           </Gallery>
           {!m.foods.some((f) => !filter || filter === f.category) && (
             <p className="notice">
-              Not cooking today.{" "}
+              {browsing ? "No dishes to show." : "Not cooking today."}{" "}
               {filter > 0 && (
                 <button onClick={() => choose(0)}>See all dishes</button>
               )}
@@ -924,9 +935,11 @@ export default function Storefront({
               {(demo || menuPreview) && (
                 <small>Sample location and hours</small>
               )}
-              <button className="primary" onClick={() => show("slots")}>
-                View pickup times
-              </button>
+              {!browsing && (
+                <button className="primary" onClick={() => show("slots")}>
+                  View pickup times
+                </button>
+              )}
             </>
           )}
           {panel === "detail" &&
@@ -939,7 +952,7 @@ export default function Storefront({
                 </div>
                 <strong>{money(selected.price, c)} per portion</strong>
                 {availability(selected)}
-                {auth.accounts && (
+                {auth.accounts && m.published && (
                   <small>
                     Pickup from {selected.pickupFrom} to {selected.pickupTo} ·{" "}
                     {c.zone}

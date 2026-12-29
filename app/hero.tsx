@@ -110,16 +110,28 @@ export function Hero({
       timer.current = window.setTimeout(settle, 170);
     }
   }
-  const name = brand
-    ? "biryani"
-    : d?.category === 3
-      ? "noodles"
-      : d?.category === 2
-        ? "fried rice"
-        : "pickup";
-  const status = stale ? "Checking availability" : d?.message || m.blocked;
+  const browsing = m.mode === "hosted" && !m.published;
+  const name =
+    brand || d?.category === 1
+      ? "biryani"
+      : d?.category === 3
+        ? "noodles"
+        : d?.category === 2
+          ? "fried rice"
+          : browsing
+            ? "menu"
+            : "pickup";
+  const status = stale
+    ? "Checking availability"
+    : browsing
+      ? "Booking closed"
+      : d?.message || m.blocked;
   const today = m.day === m.today,
-    menu = today ? "Today’s menu" : calendar(m.day) + " menu";
+    menu = browsing
+      ? "Our menu"
+      : today
+        ? "Today’s menu"
+        : calendar(m.day) + " menu";
   return (
     <div
       className="poster"
@@ -214,7 +226,7 @@ export function Hero({
             <ChevronDown size={15} />
           </button>
           <h1 key={idx}>
-            {menuPreview ? "Pick your" : "Book your"}
+            {browsing ? "Try our" : menuPreview ? "Pick your" : "Book your"}
             <br />
             <em className={name.length > 7 ? "smaller" : ""}>
               {name}.
@@ -230,11 +242,13 @@ export function Hero({
             </em>
           </h1>
           <p className="support">
-            {m.mode === "hosted"
-              ? "Choose your dishes and pickup time. No online payment needed."
-              : menuPreview
-                ? `Explore today’s dishes and pickup times at ${shopName}.`
-                : `Pick a time, pay online and collect at ${shopName}.`}
+            {browsing
+              ? "Browse our dishes. Booking opens when the kitchen posts pickup times."
+              : m.mode === "hosted"
+                ? "Choose your dishes and pickup time. No online payment needed."
+                : menuPreview
+                  ? `Explore today’s dishes and pickup times at ${shopName}.`
+                  : `Pick a time, pay online and collect at ${shopName}.`}
           </p>
         </div>
         <div className="art">
@@ -325,15 +339,17 @@ export function Hero({
           </div>
           <div className="row hero-links">
             <a href="#menu" className="menu-link">
-              See {today ? "today’s" : "the"} menu{" "}
+              See {browsing ? "our" : today ? "today’s" : "the"} menu{" "}
               <span>
                 <ArrowDown size={21} strokeWidth={2.5} />
               </span>
             </a>
-            <button onClick={() => show("slots")}>
-              <Clock3 size={17} />
-              Pickup times
-            </button>
+            {!browsing && (
+              <button onClick={() => show("slots")}>
+                <Clock3 size={17} />
+                Pickup times
+              </button>
+            )}
           </div>
         </div>
       </section>

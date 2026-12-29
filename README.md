@@ -17,7 +17,7 @@ Screenshots use demo data. The mobile views use a 390 × 844 touch viewport in C
 
 ## Hosted accounts
 
-The [storefront](https://starbriyani.vercel.app/) supports customer registration, saved dishes, account carts and order history. [Admin sign-in](https://starbriyani.vercel.app/admin) and /staff use a separate staff cookie. The hosted account deployment uses its own MongoDB database, star_biryani_hosted. Customers confirm bookings directly. No payment is taken. Each order is marked unpaid, immediately consumes online portions and appears in the kitchen queue.
+The [storefront](https://smartbriyani.vercel.app/) supports customer registration, saved dishes, account carts and order history. [Admin sign-in](https://smartbriyani.vercel.app/admin) and /staff use a separate staff cookie. The hosted account deployment uses its own MongoDB database, star_biryani_hosted. Customers confirm bookings directly. No payment is taken. Each order is marked unpaid, immediately consumes online portions and appears in the kitchen queue.
 
 - Set a production-only STAR_AUTH_KEY secret generated from 32 random bytes encoded as base64url. Back it up privately. Changing the key makes existing passwords and authenticator enrollments unusable. Keep MONGODB_URI private and grant access to star_biryani_hosted. Only Vercel Production uses this opt-in with a non-live configuration.
 - For initial setup in a protected shell, inject the same key and URI, set STAR_MODE=hosted and run `npm run hosted -- --invite`. Only run this for the intended production database. It provisions indexes, six starting products, and example quantities for two days. Review prices, settings and daily menus before advertising. A new invite replaces any unclaimed one and expires in seven days.

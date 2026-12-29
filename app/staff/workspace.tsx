@@ -727,7 +727,14 @@ export default function Workspace({
                 </button>
               )}
             </div>
-            {m.blocked && <p className="notice">{m.blocked}</p>}
+            {auth.accounts && !m.published && m.day === m.today ? (
+              <p className="notice">
+                Customers can browse the catalog. To accept bookings, set online
+                portions and pickup times in Daily menu, then publish the menu.
+              </p>
+            ) : (
+              m.blocked && <p className="notice">{m.blocked}</p>
+            )}
             <section className="stats">
               {[
                 ["Orders due", orders.length],

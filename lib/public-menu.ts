@@ -1,8 +1,45 @@
-import { check, client, mode, reportError, tx } from "./db";
+import { accounts, check, client, find, mode, reportError, tx } from "./db";
 import { hosting } from "./hosting";
 import { dayAt, schedule, readMenu } from "./menu";
 import { initialDishes, initialSettings, sampleStock } from "./seed";
-import type { Menu } from "./types";
+import type { Dish, Food, Menu } from "./types";
+
+function catalogItem(dish: Dish): Food {
+  return {
+    ...dish,
+    opening: 0,
+    online_limit: null,
+    physical: 0,
+    special: false,
+    paused: false,
+    cooking: false,
+    batch: 0,
+    walk: 0,
+    waste: 0,
+    correction: 0,
+    held: 0,
+    paid: 0,
+    left: 0,
+    available: 0,
+    waiting: 0,
+    due: 0,
+    message: "Booking closed",
+    next: "",
+    possible: {},
+  };
+}
+
+// Browse the active catalog without revealing a draft or borrowing another day's stock.
+async function storefrontMenu(date?: string): Promise<Menu> {
+  const menu = await readMenu(date);
+  if (!accounts || menu.published || menu.day !== menu.today) return menu;
+  const dishes = await find<Dish>(
+    "dishes",
+    { active: true },
+    { sort: 1, id: 1 },
+  );
+  return { ...menu, foods: dishes.map(catalogItem) };
+}
 
 function sampleMenu(date?: string): Menu {
   const settings = initialSettings(true);
@@ -23,23 +60,9 @@ function sampleMenu(date?: string): Menu {
       portions: settings.portions,
     }));
   const foods = initialDishes(true).map((d, i) => ({
-    ...d,
-    opening: 0,
-    online_limit: null,
-    physical: 0,
-    special: false,
-    paused: false,
+    ...catalogItem(d),
     cooking: true,
-    batch: 0,
-    walk: 0,
-    waste: 0,
-    correction: 0,
-    held: 0,
-    paid: 0,
     left: sampleStock[i],
-    available: 0,
-    waiting: 0,
-    due: 0,
     message: slots.length ? "" : "No pickup times left",
     next: slots[0]?.start || "",
     possible: Object.fromEntries(
@@ -98,7 +121,7 @@ async function previewMenu(date?: string) {
 }
 
 export async function publicMenu(date?: string, strict = false): Promise<Menu> {
-  if (!hosting.preview) return tx(() => readMenu(date), false);
+  if (!hosting.preview) return tx(() => storefrontMenu(date), false);
   try {
     return await previewMenu(date);
   } catch (e) {

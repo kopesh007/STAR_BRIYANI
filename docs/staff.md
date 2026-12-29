@@ -2,7 +2,9 @@
 
 ## Hosted online pickup
 
-Open [Admin](https://starbriyani.vercel.app/admin) and choose **Catalog → Add dish**. Upload a JPEG, PNG or WebP image and check the preview. Enter the dish name, category, price and prep time. For a ₹140 dish, enter 140 in **Price (INR)**. Use **Other** if the dish is outside the three original categories. Keep **Active in catalog** checked, then choose **Add to catalog**. **Edit** uses the same price units and lets you replace a photo.
+When today’s menu is unpublished, customers can browse active dishes and photos. Bookings stay closed for that day. Publishing replaces the catalog with the dishes marked **Cooking** for that date.
+
+Open [Admin](https://smartbriyani.vercel.app/admin) and choose **Catalog → Add dish**. Upload a JPEG, PNG or WebP image and check the preview. Enter the dish name, category, price and prep time. For a ₹140 dish, enter 140 in **Price (INR)**. Use **Other** if the dish is outside the three original categories. Keep **Active in catalog** checked, then choose **Add to catalog**. **Edit** uses the same price units and lets you replace a photo.
 
 To offer the dish, select **Daily menu**, choose the service date and check **Cooking** for the new dish. New catalog items start off on existing menus so they do not change an ongoing service. Enter only the number of parcels available online for each dish. Set **Pickup from** and **Pickup until**, then publish or update the menu. For repeat days, choose **Date range** and select the weekdays for each dish.
 
