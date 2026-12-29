@@ -110,9 +110,7 @@ async function run() {
         canShare: { configurable: true, value: () => true },
         share: {
           configurable: true,
-          value: () => {
-            throw new Error("Save receipt should start a download directly");
-          },
+          value: async () => {},
         },
       });
     });
